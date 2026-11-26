@@ -1,0 +1,7 @@
+# Normalise line endings so Windows and Linux contributors produce identical files.
+* text=auto eol=lf
+
+# Binary audio in test-audio/ is stored with Git LFS.
+test-audio/**/*.wav filter=lfs diff=lfs merge=lfs -text
+test-audio/**/*.flac filter=lfs diff=lfs merge=lfs -text
+*.wasm binary

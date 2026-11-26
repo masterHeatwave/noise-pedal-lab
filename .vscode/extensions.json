@@ -1,0 +1,9 @@
+{
+	"recommendations": [
+		"rust-lang.rust-analyzer",
+		"svelte.svelte-vscode",
+		"tamasfe.even-better-toml",
+		"editorconfig.editorconfig",
+		"github.vscode-github-actions"
+	]
+}

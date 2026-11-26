@@ -1,0 +1,37 @@
+// Development container for GitHub Codespaces (and VS Code Dev Containers).
+// Gives every contributor the same toolchain: Rust (version from
+// rust-toolchain.toml, with the WebAssembly target), Node 24, pnpm and Git LFS.
+{
+	"name": "Noise Pedal Lab",
+	"image": "mcr.microsoft.com/devcontainers/rust:1",
+	"features": {
+		"ghcr.io/devcontainers/features/node:1": {
+			"version": "24",
+			"pnpmVersion": "10.28.0"
+		},
+		"ghcr.io/devcontainers/features/git-lfs:1": {}
+	},
+	// Installs the pinned Rust toolchain + wasm target, then JS dependencies.
+	"postCreateCommand": "rustup toolchain install && pnpm install",
+	"forwardPorts": [5173],
+	"portsAttributes": {
+		"5173": {
+			"label": "Noise Pedal Lab (pnpm dev)",
+			"onAutoForward": "openBrowser"
+		}
+	},
+	"customizations": {
+		"vscode": {
+			"extensions": [
+				"rust-lang.rust-analyzer",
+				"svelte.svelte-vscode",
+				"tamasfe.even-better-toml",
+				"editorconfig.editorconfig",
+				"github.vscode-github-actions"
+			]
+		}
+	},
+	"hostRequirements": {
+		"cpus": 2
+	}
+}

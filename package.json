@@ -1,0 +1,19 @@
+{
+	"name": "noise-pedal-lab",
+	"private": true,
+	"license": "GPL-3.0-or-later",
+	"type": "module",
+	"packageManager": "pnpm@10.28.0",
+	"engines": {
+		"node": ">=22"
+	},
+	"scripts": {
+		"build:wasm": "node scripts/build-wasm.mjs",
+		"dev": "pnpm build:wasm && pnpm --filter @npl/app dev",
+		"build": "pnpm build:wasm && pnpm --filter @npl/app build",
+		"preview": "pnpm --filter @npl/app preview",
+		"check": "pnpm -r check",
+		"test:rust": "cargo test --workspace",
+		"lint:rust": "cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings"
+	}
+}

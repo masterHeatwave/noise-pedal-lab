@@ -1,0 +1,12 @@
+﻿{
+"editor.formatOnSave": true,
+"[rust]": { "editor.defaultFormatter": "rust-lang.rust-analyzer" },
+"rust-analyzer.check.command": "clippy",
+"files.eol": "\n",
+// Terminals opened in this workspace use the project's portable Node.js
+// (installed by scripts/setup-node.ps1) and the user-level Rust install.
+// The rest of the PC is unaffected.
+"terminal.integrated.env.windows": {
+"PATH": "${workspaceFolder}\\.tools\\node;${env:USERPROFILE}\\.cargo\\bin;${env:PATH}"
+}
+}

@@ -1,0 +1,31 @@
+name: Bug report
+description: Something sounds wrong, crashes or doesn't work.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and OS
+      placeholder: Chrome 140 on Windows 11
+    validations:
+      required: true
+  - type: input
+    id: interface
+    attributes:
+      label: Audio interface
+      placeholder: Focusrite Scarlett 2i2 (4th gen)
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Add Proto Fuzz
+        2. Turn Fuzz to max
+        3. ...

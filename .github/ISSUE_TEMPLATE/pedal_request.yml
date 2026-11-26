@@ -1,0 +1,20 @@
+name: Pedal request
+description: Suggest a pedal (or circuit) to model.
+labels: [pedal-request]
+body:
+  - type: input
+    id: pedal
+    attributes:
+      label: Which pedal or circuit?
+      placeholder: A PLL-based synth fuzz
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: What makes its sound special?
+  - type: textarea
+    id: refs
+    attributes:
+      label: References
+      description: Schematics, circuit analyses, demo videos.

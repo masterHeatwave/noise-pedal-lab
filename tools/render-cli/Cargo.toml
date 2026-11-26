@@ -1,0 +1,20 @@
+[package]
+name = "render-cli"
+description = "Render a WAV file through a Noise Pedal Lab pedal (used for tests and tuning)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[[bin]]
+name = "npl-render"
+path = "src/main.rs"
+
+[dependencies]
+npl-engine.workspace = true
+hound.workspace = true
+
+[lints]
+workspace = true

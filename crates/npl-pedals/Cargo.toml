@@ -1,0 +1,14 @@
+[package]
+name = "npl-pedals"
+description = "Pedal models for Noise Pedal Lab, built from npl-dsp blocks."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+npl-dsp.workspace = true
+
+[lints]
+workspace = true
