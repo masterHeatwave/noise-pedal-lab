@@ -46,7 +46,7 @@ jobs:
       - run: pnpm build:wasm
       - run: pnpm check
       - run: pnpm --filter @npl/app build
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: web-build
           path: web/app/build
