@@ -16,7 +16,10 @@ pub(crate) static DESCRIPTOR: PedalDescriptor = PedalDescriptor {
         default: 0.0,
         unit: Unit::Decibels,
         group: "",
+        options: &[],
     }],
+    indicators: &[],
+    presets_by: None,
 };
 
 #[derive(Debug)]

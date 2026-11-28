@@ -6,9 +6,10 @@
 //! `TextDecoder`), and a handful of numeric exports is all the worklet needs.
 //!
 //! Memory model: one engine per WebAssembly instance (one per worklet node).
-//! JavaScript writes input samples into the I/O buffer at `npl_io_ptr()`,
-//! calls `npl_process(n)`, and reads the processed samples back from the
-//! same buffer.
+//! JavaScript writes input samples into the I/O buffers at `npl_io_ptr()`
+//! (left / mono) and `npl_io_ptr_r()` (right), calls `npl_process_stereo(n)`
+//! (or `npl_process(n)` for mono), and reads the result back from the same
+//! buffers.
 
 use core::cell::RefCell;
 use npl_engine::Engine;
@@ -20,6 +21,7 @@ pub const MAX_BLOCK: usize = 1024;
 struct State {
     engine: Engine,
     io: Vec<f32>,
+    io_r: Vec<f32>,
 }
 
 thread_local! {
@@ -42,6 +44,7 @@ pub extern "C" fn npl_init(sample_rate: f32) -> i32 {
         *s.borrow_mut() = Some(State {
             engine: Engine::new(sample_rate, MAX_BLOCK),
             io: vec![0.0; MAX_BLOCK],
+            io_r: vec![0.0; MAX_BLOCK],
         });
     });
     0
@@ -63,9 +66,37 @@ pub extern "C" fn npl_max_block() -> u32 {
 pub extern "C" fn npl_process(len: u32) {
     with_state(|s| {
         let n = (len as usize).min(MAX_BLOCK);
-        let State { engine, io } = s;
+        let State { engine, io, .. } = s;
         engine.process(&mut io[..n]);
     });
+}
+
+/// Pointer to the right-channel I/O buffer (`MAX_BLOCK` f32 samples), or null before init.
+#[unsafe(no_mangle)]
+pub extern "C" fn npl_io_ptr_r() -> *mut f32 {
+    with_state(|s| s.io_r.as_mut_ptr()).unwrap_or(core::ptr::null_mut())
+}
+
+/// Process the first `len` samples of both I/O buffers in place (stereo).
+#[unsafe(no_mangle)]
+pub extern "C" fn npl_process_stereo(len: u32) {
+    with_state(|s| {
+        let n = (len as usize).min(MAX_BLOCK);
+        let State { engine, io, io_r } = s;
+        engine.process_stereo(&mut io[..n], &mut io_r[..n]);
+    });
+}
+
+/// Number of status lights of the pedal in `slot`.
+#[unsafe(no_mangle)]
+pub extern "C" fn npl_indicator_count(slot: u32) -> u32 {
+    with_state(|s| s.engine.indicator_count(slot as usize) as u32).unwrap_or(0)
+}
+
+/// Value (0..1) of status light `index` of the pedal in `slot`.
+#[unsafe(no_mangle)]
+pub extern "C" fn npl_indicator(slot: u32, index: u32) -> f32 {
+    with_state(|s| s.engine.indicator(slot as usize, index as usize)).unwrap_or(0.0)
 }
 
 /// Append a pedal by registry index. Returns the new slot index, or -1.
@@ -110,7 +141,8 @@ pub extern "C" fn npl_catalog_len() -> u32 {
 /// Build the catalog JSON by hand (no serde, keeps the .wasm small).
 ///
 /// Shape: `[{ "index", "id", "name", "description", "params": [{ "index",
-/// "id", "name", "min", "max", "default", "unit", "group" }] }]`
+/// "id", "name", "min", "max", "default", "unit", "group", "options" }],
+/// "indicators": [names], "presetsBy": param id | null }]`
 pub fn catalog_json() -> String {
     let mut out = String::from("[");
     for (i, (d, _)) in REGISTRY.iter().enumerate() {
@@ -128,20 +160,30 @@ pub fn catalog_json() -> String {
                 out.push(',');
             }
             out.push_str(&format!(
-                "{{\"index\":{j},\"id\":{},\"name\":{},\"min\":{},\"max\":{},\"default\":{},\"unit\":{},\"group\":{}}}",
+                "{{\"index\":{j},\"id\":{},\"name\":{},\"min\":{},\"max\":{},\"default\":{},\"unit\":{},\"group\":{},\"options\":{}}}",
                 json_str(p.id),
                 json_str(p.name),
                 json_num(p.min),
                 json_num(p.max),
                 json_num(p.default),
                 json_str(unit_str(p.unit)),
-                json_str(p.group)
+                json_str(p.group),
+                json_list(p.options)
             ));
         }
-        out.push_str("]}");
+        out.push_str(&format!(
+            "],\"indicators\":{},\"presetsBy\":{}}}",
+            json_list(d.indicators),
+            d.presets_by.map_or_else(|| "null".to_string(), json_str)
+        ));
     }
     out.push(']');
     out
+}
+
+fn json_list(items: &[&str]) -> String {
+    let inner: Vec<String> = items.iter().map(|s| json_str(s)).collect();
+    format!("[{}]", inner.join(","))
 }
 
 fn unit_str(u: Unit) -> &'static str {

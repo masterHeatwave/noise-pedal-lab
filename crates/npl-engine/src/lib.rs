@@ -32,6 +32,7 @@ impl core::fmt::Debug for Slot {
 pub struct Engine {
     slots: Vec<Slot>,
     dry: Vec<f32>,
+    dry_r: Vec<f32>,
     sample_rate: f32,
     max_block: usize,
 }
@@ -49,6 +50,7 @@ impl Engine {
         Self {
             slots: Vec::with_capacity(16),
             dry: vec![0.0; max_block],
+            dry_r: vec![0.0; max_block],
             sample_rate,
             max_block,
         }
@@ -72,6 +74,7 @@ impl Engine {
         self.sample_rate = sample_rate;
         self.max_block = max_block;
         self.dry.resize(max_block, 0.0);
+        self.dry_r.resize(max_block, 0.0);
         for slot in &mut self.slots {
             slot.pedal.prepare(sample_rate, max_block);
             slot.mix.prepare(sample_rate);
@@ -132,8 +135,26 @@ impl Engine {
     /// Bypass or engage a pedal with a short crossfade. Real-time safe.
     pub fn set_bypass(&mut self, slot: usize, bypassed: bool) {
         if let Some(s) = self.slots.get_mut(slot) {
+            let was_bypassed = s.mix.target() == 0.0;
             s.mix.set_target(if bypassed { 0.0 } else { 1.0 });
+            if was_bypassed != bypassed {
+                s.pedal.bypass_changed(bypassed);
+            }
         }
+    }
+
+    /// Status light `index` of the pedal in `slot` (0.0 when out of range).
+    pub fn indicator(&self, slot: usize, index: usize) -> f32 {
+        self.slots
+            .get(slot)
+            .map_or(0.0, |s| s.pedal.indicator(index))
+    }
+
+    /// Number of status lights the pedal in `slot` exposes.
+    pub fn indicator_count(&self, slot: usize) -> usize {
+        self.slots
+            .get(slot)
+            .map_or(0, |s| s.pedal.descriptor().indicators.len())
     }
 
     pub fn is_bypassed(&self, slot: usize) -> bool {
@@ -156,8 +177,8 @@ impl Engine {
             let fully_off = slot.mix.target() == 0.0 && slot.mix.is_settled();
 
             if fully_off {
-                // Bypassed: skip the pedal entirely. Its state was reset when
-                // the fade-out finished, so re-engaging starts clean.
+                // Bypassed: skip the pedal entirely. `bypass_finished` ran when
+                // the fade-out ended (normally a reset), so re-engaging starts clean.
                 continue;
             }
             if fully_on {
@@ -174,7 +195,48 @@ impl Engine {
                 *y = d + m * (*y - d);
             }
             if slot.mix.target() == 0.0 && slot.mix.is_settled() {
-                slot.pedal.reset();
+                slot.pedal.bypass_finished();
+            }
+        }
+    }
+
+    /// Process a stereo block in place (`left` and `right` must have equal
+    /// length). Real-time safe. Mono pedals sum to mono internally.
+    pub fn process_stereo(&mut self, left: &mut [f32], right: &mut [f32]) {
+        let n = left.len().min(right.len());
+        let step = self.max_block.max(1);
+        let mut start = 0;
+        while start < n {
+            let end = (start + step).min(n);
+            self.process_stereo_chunk(&mut left[start..end], &mut right[start..end]);
+            start = end;
+        }
+    }
+
+    fn process_stereo_chunk(&mut self, left: &mut [f32], right: &mut [f32]) {
+        let n = left.len();
+        for slot in &mut self.slots {
+            let fully_on = slot.mix.target() == 1.0 && slot.mix.is_settled();
+            let fully_off = slot.mix.target() == 0.0 && slot.mix.is_settled();
+            if fully_off {
+                continue;
+            }
+            if fully_on {
+                slot.pedal.process_stereo(left, right);
+                continue;
+            }
+            let dl = &mut self.dry[..n];
+            let dr = &mut self.dry_r[..n];
+            dl.copy_from_slice(left);
+            dr.copy_from_slice(right);
+            slot.pedal.process_stereo(left, right);
+            for i in 0..n {
+                let m = slot.mix.tick();
+                left[i] = dl[i] + m * (left[i] - dl[i]);
+                right[i] = dr[i] + m * (right[i] - dr[i]);
+            }
+            if slot.mix.target() == 0.0 && slot.mix.is_settled() {
+                slot.pedal.bypass_finished();
             }
         }
     }
@@ -222,6 +284,28 @@ mod tests {
         assert!((buf[0] - warm[warm.len() - 1]).abs() < 0.01);
         // ...and fully dry at the end.
         assert!((buf[buf.len() - 1] - 0.25).abs() < 1e-4);
+    }
+
+    #[test]
+    fn stereo_empty_engine_is_passthrough() {
+        let mut e = Engine::new(SR, 128);
+        let mut l: Vec<f32> = (0..300).map(|i| (i as f32 * 0.01).sin()).collect();
+        let mut r: Vec<f32> = (0..300).map(|i| (i as f32 * 0.02).cos()).collect();
+        let (el, er) = (l.clone(), r.clone());
+        e.process_stereo(&mut l, &mut r);
+        assert_eq!(l, el);
+        assert_eq!(r, er);
+    }
+
+    #[test]
+    fn mono_pedal_in_stereo_chain_outputs_equal_channels() {
+        let mut e = Engine::new(SR, 64);
+        e.add("boost").unwrap();
+        let mut l = vec![0.4f32; 500];
+        let mut r = vec![0.2f32; 500];
+        e.process_stereo(&mut l, &mut r);
+        assert_eq!(l, r);
+        assert!((l[499] - 0.3).abs() < 1e-4);
     }
 
     #[test]
