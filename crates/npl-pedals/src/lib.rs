@@ -12,9 +12,11 @@
 
 mod boost;
 mod proto_fuzz;
+mod starve_machine;
 
 pub use boost::Boost;
 pub use proto_fuzz::ProtoFuzz;
+pub use starve_machine::StarveMachine;
 
 /// Display unit of a parameter, used by the UI to format values.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,6 +94,9 @@ pub type PedalFactory = fn() -> Box<dyn Pedal>;
 pub const REGISTRY: &[(&PedalDescriptor, PedalFactory)] = &[
     (&boost::DESCRIPTOR, || Box::new(Boost::new())),
     (&proto_fuzz::DESCRIPTOR, || Box::new(ProtoFuzz::new())),
+    (&starve_machine::DESCRIPTOR, || {
+        Box::new(StarveMachine::new())
+    }),
 ];
 
 /// Create a pedal by its stable id.

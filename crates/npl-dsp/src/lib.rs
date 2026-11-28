@@ -9,9 +9,13 @@
 //! Pedals (in `npl-pedals`) are assembled from these blocks.
 
 pub mod filter;
+pub mod oversample;
 pub mod shaper;
 pub mod smoother;
+pub mod supply;
 pub mod util;
 
-pub use filter::{DcBlocker, OnePoleHighpass, OnePoleLowpass};
+pub use filter::{DcBlocker, OnePoleHighpass, OnePoleLowpass, Svf, SvfOut};
+pub use oversample::Oversampler2x;
 pub use smoother::Smoother;
+pub use supply::StarvedSupply;
