@@ -45,6 +45,7 @@ pub(crate) static DESCRIPTOR: PedalDescriptor = PedalDescriptor {
             default: -14.0,
             unit: Unit::Decibels,
             group: "",
+            options: &[],
         },
         ParamDescriptor {
             id: "primary",
@@ -54,6 +55,7 @@ pub(crate) static DESCRIPTOR: PedalDescriptor = PedalDescriptor {
             default: 0.6,
             unit: Unit::Normalized,
             group: "",
+            options: &[],
         },
         ParamDescriptor {
             id: "secondary",
@@ -63,6 +65,7 @@ pub(crate) static DESCRIPTOR: PedalDescriptor = PedalDescriptor {
             default: 0.4,
             unit: Unit::Normalized,
             group: "",
+            options: &[],
         },
         ParamDescriptor {
             id: "starve",
@@ -72,8 +75,11 @@ pub(crate) static DESCRIPTOR: PedalDescriptor = PedalDescriptor {
             default: 0.0,
             unit: Unit::Normalized,
             group: "",
+            options: &[],
         },
     ],
+    indicators: &[],
+    presets_by: None,
 };
 
 /// Recompute supply coefficients every this many samples (they involve exp()).

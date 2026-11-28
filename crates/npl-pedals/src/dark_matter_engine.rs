@@ -59,6 +59,7 @@ const fn p(
         default,
         unit,
         group,
+        options: &[],
     }
 }
 
@@ -153,6 +154,8 @@ pub(crate) static DESCRIPTOR: PedalDescriptor = PedalDescriptor {
             "Fuzz",
         ),
     ],
+    indicators: &[],
+    presets_by: None,
 };
 
 /// Fixed rate of the delay's second (triangle) LFO, the hardware's internal trimmer.

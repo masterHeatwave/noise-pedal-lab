@@ -12,11 +12,13 @@
 
 mod boost;
 mod dark_matter_engine;
+mod echo_archive;
 mod proto_fuzz;
 mod starve_machine;
 
 pub use boost::Boost;
 pub use dark_matter_engine::DarkMatterEngine;
+pub use echo_archive::EchoArchive;
 pub use proto_fuzz::ProtoFuzz;
 pub use starve_machine::StarveMachine;
 
@@ -33,6 +35,11 @@ pub enum Unit {
     Semitones,
     /// An on/off switch: 0.0 = off, 1.0 = on (values >= 0.5 count as on).
     Switch,
+    /// One of several named options (see [`ParamDescriptor::options`]);
+    /// the value is the option index (0, 1, 2...).
+    Choice,
+    /// A momentary push button / footswitch: 1.0 while held, 0.0 when released.
+    Momentary,
 }
 
 impl Unit {
@@ -46,6 +53,8 @@ impl Unit {
             Unit::Seconds => "s",
             Unit::Semitones => "st",
             Unit::Switch => "switch",
+            Unit::Choice => "choice",
+            Unit::Momentary => "momentary",
         }
     }
 }
@@ -63,6 +72,8 @@ pub struct ParamDescriptor {
     pub unit: Unit,
     /// Section label for pedals with several parts (e.g. "Delay"); "" if none.
     pub group: &'static str,
+    /// Option labels for [`Unit::Choice`] parameters; empty otherwise.
+    pub options: &'static [&'static str],
 }
 
 /// Static description of a pedal model.
@@ -74,6 +85,12 @@ pub struct PedalDescriptor {
     /// One line describing the sound.
     pub description: &'static str,
     pub params: &'static [ParamDescriptor],
+    /// Names of status lights the pedal exposes (e.g. "Beat", "Loop"), read
+    /// with [`Pedal::indicator`]. Empty for most pedals.
+    pub indicators: &'static [&'static str],
+    /// If set, the UI offers one stored preset per option of this
+    /// [`Unit::Choice`] parameter (by id), like a delay with a preset per mode.
+    pub presets_by: Option<&'static str>,
 }
 
 /// The interface every pedal implements.
@@ -97,6 +114,35 @@ pub trait Pedal: Send {
 
     /// Process a mono block in place.
     fn process(&mut self, buf: &mut [f32]);
+
+    /// Process a stereo block in place (`left` and `right` have equal length).
+    ///
+    /// The default is for mono pedals: sum to mono, process, copy to both sides.
+    /// Stereo pedals override it.
+    fn process_stereo(&mut self, left: &mut [f32], right: &mut [f32]) {
+        for (l, r) in left.iter_mut().zip(right.iter()) {
+            *l = 0.5 * (*l + *r);
+        }
+        self.process(left);
+        right.copy_from_slice(left);
+    }
+
+    /// Current value of status light `index` (see
+    /// [`PedalDescriptor::indicators`]): 0.0 = off, 1.0 = fully lit.
+    fn indicator(&self, _index: usize) -> f32 {
+        0.0
+    }
+
+    /// The pedal's footswitch was switched (bypass on/off). Called at once, so
+    /// pedals with secondary footswitch functions can react. Default: nothing.
+    fn bypass_changed(&mut self, _bypassed: bool) {}
+
+    /// Called when a bypass fade-out has finished. Default: [`Pedal::reset`],
+    /// so re-engaging starts clean. Pedals that keep memory while bypassed
+    /// (e.g. a looper) override it.
+    fn bypass_finished(&mut self) {
+        self.reset();
+    }
 }
 
 /// A constructor for a pedal model.
@@ -113,6 +159,7 @@ pub const REGISTRY: &[(&PedalDescriptor, PedalFactory)] = &[
     (&dark_matter_engine::DESCRIPTOR, || {
         Box::new(DarkMatterEngine::new())
     }),
+    (&echo_archive::DESCRIPTOR, || Box::new(EchoArchive::new())),
 ];
 
 /// Create a pedal by its stable id.
@@ -141,6 +188,7 @@ pub const fn param(
         default,
         unit,
         group: "",
+        options: &[],
     }
 }
 
@@ -159,6 +207,40 @@ pub const fn switch(
         default: if default_on { 1.0 } else { 0.0 },
         unit: Unit::Switch,
         group,
+        options: &[],
+    }
+}
+
+/// A choice parameter: one of `options`, value = option index.
+pub const fn choice(
+    id: &'static str,
+    name: &'static str,
+    options: &'static [&'static str],
+    default: usize,
+) -> ParamDescriptor {
+    ParamDescriptor {
+        id,
+        name,
+        min: 0.0,
+        max: (options.len() - 1) as f32,
+        default: default as f32,
+        unit: Unit::Choice,
+        group: "",
+        options,
+    }
+}
+
+/// A momentary button: 1.0 while held, 0.0 otherwise.
+pub const fn momentary(id: &'static str, name: &'static str) -> ParamDescriptor {
+    ParamDescriptor {
+        id,
+        name,
+        min: 0.0,
+        max: 1.0,
+        default: 0.0,
+        unit: Unit::Momentary,
+        group: "",
+        options: &[],
     }
 }
 

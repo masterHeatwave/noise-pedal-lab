@@ -123,3 +123,82 @@ fn every_pedal_handles_odd_block_sizes() {
         }
     }
 }
+
+#[test]
+fn choice_params_have_matching_options_and_indicators_are_named() {
+    use npl_pedals::Unit;
+    for (d, _) in REGISTRY {
+        for p in d.params {
+            if p.unit == Unit::Choice {
+                assert_eq!(
+                    p.options.len(),
+                    p.max as usize + 1,
+                    "{}.{}: option count must match the range",
+                    d.id,
+                    p.id
+                );
+                assert_eq!(p.min, 0.0, "{}.{}: choices start at 0", d.id, p.id);
+            } else {
+                assert!(
+                    p.options.is_empty(),
+                    "{}.{}: options on a non-choice",
+                    d.id,
+                    p.id
+                );
+            }
+        }
+        if let Some(by) = d.presets_by {
+            assert!(
+                d.params
+                    .iter()
+                    .any(|p| p.id == by && p.unit == Unit::Choice),
+                "{}: presets_by must name a choice param",
+                d.id
+            );
+        }
+        assert!(d.indicators.iter().all(|n| !n.is_empty()));
+    }
+}
+
+#[test]
+fn every_pedal_stays_finite_in_stereo_with_footswitch_abuse() {
+    use npl_pedals::Unit;
+    for (d, make) in REGISTRY {
+        let mut pedal = make();
+        pedal.prepare(SR, BLOCK);
+        let mut rng = Lcg(0xBEEF);
+        let mut left = [0.0f32; BLOCK];
+        let mut right = [0.0f32; BLOCK];
+        for block in 0..3_000 {
+            if block % 5 == 0 {
+                for (i, p) in d.params.iter().enumerate() {
+                    let v = match p.unit {
+                        // Press and release momentary buttons at random.
+                        Unit::Momentary => (rng.next_f32() > 0.5) as u8 as f32,
+                        _ if rng.next_f32() < 0.05 => f32::NAN,
+                        _ => p.min + rng.next_f32() * (p.max - p.min),
+                    };
+                    pedal.set_param(i, v);
+                }
+            }
+            if block % 400 == 0 {
+                pedal.bypass_changed(block % 800 == 0);
+            }
+            let scale = [0.0, 0.3, 4.0][block % 3];
+            let mono = block % 2 == 0;
+            for (l, r) in left.iter_mut().zip(right.iter_mut()) {
+                *l = rng.bipolar() * scale;
+                *r = if mono { *l } else { rng.bipolar() * scale };
+            }
+            pedal.process_stereo(&mut left, &mut right);
+            for &y in left.iter().chain(right.iter()) {
+                assert!(y.is_finite(), "{}: non-finite stereo output", d.id);
+                assert!(y.abs() < 1_000.0, "{}: runaway stereo output {y}", d.id);
+            }
+            for i in 0..d.indicators.len() {
+                let v = pedal.indicator(i);
+                assert!((0.0..=1.0).contains(&v), "{}: indicator {i} = {v}", d.id);
+            }
+        }
+    }
+}
