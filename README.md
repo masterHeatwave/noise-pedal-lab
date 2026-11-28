@@ -48,7 +48,7 @@ pnpm dev              # builds npl.wasm, then starts the app at http://localhost
 
 Press **Start**, then either:
 
-- play the built-in **demo riff** (a synthesized guitar, no hardware needed),
+- play the built-in **demo track** (no hardware needed; see [CREDITS.md](CREDITS.md)),
 - load your own audio file (WAV, MP3, OGG, FLAC; it never leaves your computer), or
 - switch to **Live input** and connect your guitar through an audio interface (use headphones).
 
@@ -77,3 +77,4 @@ but use original names; no manufacturer names, logos or artwork.
 ## License
 
 [GPL-3.0-or-later](LICENSE). Copyright © Noise Pedal Lab contributors.
+Third-party assets (such as the demo track) keep their own licences; see [CREDITS.md](CREDITS.md).

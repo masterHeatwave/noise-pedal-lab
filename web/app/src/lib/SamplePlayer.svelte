@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Pedalboard, SampleInfo } from '@npl/audio';
-	import { onDestroy } from 'svelte';
+	import { onDestroy, untrack } from 'svelte';
+	import { DEMO, demoUrl } from '#lib/demo.ts';
 
 	interface Props {
 		board: Pedalboard;
@@ -18,9 +19,11 @@
 	let fileInput: HTMLInputElement | undefined = $state();
 	let raf = 0;
 
-	// (Re)attach to whichever board we're given.
+	// (Re)attach to whichever board we're given; start with the demo track.
 	$effect(() => {
-		sample = board.currentSample;
+		const current = board.currentSample;
+		sample = current;
+		if (!current) untrack(() => loadDemo());
 		return board.onSampleEnded(() => {
 			playing = false;
 			position = 0;
@@ -55,9 +58,17 @@
 		}
 	}
 
-	function loadDemo() {
+	async function loadDemo() {
+		loading = true;
 		stop();
-		sample = board.loadDemo();
+		try {
+			sample = await board.loadSampleUrl(demoUrl(), DEMO.name);
+		} catch (err) {
+			sample = board.currentSample;
+			onerror(err instanceof Error ? err.message : String(err));
+		} finally {
+			loading = false;
+		}
 	}
 
 	function togglePlay() {
@@ -109,7 +120,7 @@
 		<p>
 			Drop an audio file here, or
 			<button class="link" onclick={() => fileInput?.click()} disabled={loading}>choose a file</button>
-			· or try the <button class="link" onclick={loadDemo}>demo riff</button>
+			· or play the <button class="link" onclick={loadDemo} disabled={loading}>demo track</button>
 		</p>
 		<p class="small">WAV, MP3, OGG or FLAC, up to 100 MB. Your file stays on your computer; nothing is uploaded.</p>
 		<input
@@ -150,6 +161,12 @@
 				Loop
 			</label>
 		</div>
+		{#if sample.name === DEMO.name}
+			<p class="small credit">
+				Demo track: “<a href={DEMO.source} target="_blank" rel="noopener">{DEMO.title}</a>” by {DEMO.author}, licensed
+				<a href={DEMO.licenseUrl} target="_blank" rel="noopener">{DEMO.license}</a>.
+			</p>
+		{/if}
 	{/if}
 </div>
 
@@ -224,6 +241,12 @@
 	}
 	.time {
 		font-variant-numeric: tabular-nums;
+	}
+	.credit {
+		margin: 0;
+	}
+	.credit a {
+		color: var(--muted);
 	}
 	.loop {
 		font-size: 0.85rem;

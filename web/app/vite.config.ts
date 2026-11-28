@@ -22,7 +22,10 @@ export default defineConfig({
 					filename.split(/[/\\]/).includes('node_modules') ? undefined : true
 			},
 			// Fully static site: the app runs entirely in the browser.
-			adapter: adapter({ fallback: '404.html' })
+			adapter: adapter({ fallback: '404.html' }),
+			// Sub-path hosting, e.g. GitHub Pages serves the app at /noise-pedal-lab.
+			// Set BASE_PATH at build time; empty (site root) otherwise.
+			paths: { base: (process.env.BASE_PATH ?? '') as '' | `/${string}` }
 		})
 	],
 	server: {

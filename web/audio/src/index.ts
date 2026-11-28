@@ -6,10 +6,9 @@
 //   [live input | sample player] -> AudioWorklet (npl.wasm engine) -> speakers
 //
 // The engine runs without any input connected, so the app works on machines
-// with no audio interface or microphone: load a sample (or the demo riff) instead.
+// with no audio interface or microphone: load a sample (or the demo track) instead.
 
 import workletUrl from './worklet.ts?worker&url';
-import { renderDemoRiff } from './demo.ts';
 import { PROCESSOR_NAME, type FromWorklet, type NplExports, type ToWorklet } from './protocol.ts';
 
 export interface ParamInfo {
@@ -273,12 +272,11 @@ export class Pedalboard {
 		return this.setSample(buffer, name);
 	}
 
-	/** Load the built-in synthesized guitar riff as the input sample. */
-	loadDemo(): SampleInfo {
-		const data = renderDemoRiff(this.ctx.sampleRate);
-		const buffer = this.ctx.createBuffer(1, data.length, this.ctx.sampleRate);
-		buffer.copyToChannel(data, 0);
-		return this.setSample(buffer, 'Demo riff (synthesized guitar)');
+	/** Fetch an audio file from a URL (e.g. the built-in demo track) and load it as the sample. */
+	async loadSampleUrl(url: string, name: string): Promise<SampleInfo> {
+		const response = await fetch(url);
+		if (!response.ok) throw new Error(`Could not load ${name} (${response.status}).`);
+		return this.loadSample(await response.blob(), name);
 	}
 
 	private setSample(buffer: AudioBuffer, name: string): SampleInfo {

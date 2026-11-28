@@ -30,7 +30,7 @@
 	const meterWidth = (x: number) => `${((toDb(x) + 60) / 60) * 100}%`;
 	const showError = (err: unknown) => (errorMessage = err instanceof Error ? err.message : String(err));
 
-	/** Start the engine. Needs no audio interface: it begins with the demo sample loaded. */
+	/** Start the engine. Needs no audio interface: the Sample tab loads the demo track. */
 	async function start() {
 		status = 'starting';
 		errorMessage = '';
@@ -38,7 +38,6 @@
 			const b = await Pedalboard.start({ wasmUrl: new URL('npl.wasm', document.baseURI).href });
 			b.onMeter((m) => (meter = m));
 			b.onError(showError);
-			b.loadDemo();
 			board = b;
 			source = 'sample';
 			liveConnected = false;
@@ -66,8 +65,8 @@
 		errorMessage = '';
 		source = next;
 		if (next === 'sample') {
-			// Leave live input and go back to the demo riff.
-			board.loadDemo();
+			// Leave live input; the sample player reloads the demo track.
+			board.disconnectInput();
 			liveConnected = false;
 		} else {
 			board.disconnectInput();
@@ -142,7 +141,7 @@
 	{#if status === 'idle' || status === 'error'}
 		<section class="hint">
 			<p>
-				Press <strong>Start</strong>, then play the demo riff, load your own audio file, or connect your guitar through an
+				Press <strong>Start</strong>, then play the demo track, load your own audio file, or connect your guitar through an
 				audio interface. Use headphones with a live input to avoid feedback.
 			</p>
 		</section>
