@@ -46,7 +46,11 @@ pnpm install          # JavaScript dependencies
 pnpm dev              # builds npl.wasm, then starts the app at http://localhost:5173
 ```
 
-Use headphones, press **Start audio**, and allow microphone access.
+Press **Start**, then either:
+
+- play the built-in **demo riff** (a synthesized guitar, no hardware needed),
+- load your own audio file (WAV, MP3, OGG, FLAC; it never leaves your computer), or
+- switch to **Live input** and connect your guitar through an audio interface (use headphones).
 
 ### Useful commands
 

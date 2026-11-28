@@ -1,8 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Public API of the audio layer. Framework-free: the Svelte app (or any other
 // UI) talks to audio only through this module.
+//
+// Signal flow:
+//   [live input | sample player] -> AudioWorklet (npl.wasm engine) -> speakers
+//
+// The engine runs without any input connected, so the app works on machines
+// with no audio interface or microphone: load a sample (or the demo riff) instead.
 
 import workletUrl from './worklet.ts?worker&url';
+import { renderDemoRiff } from './demo.ts';
 import { PROCESSOR_NAME, type FromWorklet, type NplExports, type ToWorklet } from './protocol.ts';
 
 export interface ParamInfo {
@@ -27,8 +34,6 @@ export interface PedalInfo {
 export interface StartOptions {
 	/** URL of the compiled `npl.wasm`. */
 	wasmUrl: string;
-	/** Input device from `listInputDevices()`; default device if omitted. */
-	deviceId?: string;
 }
 
 export interface LatencyInfo {
@@ -44,6 +49,22 @@ export interface Meter {
 	outputPeak: number;
 }
 
+export interface SampleInfo {
+	name: string;
+	/** Seconds. */
+	duration: number;
+	sampleRate: number;
+	channels: number;
+}
+
+/** What currently feeds the pedalboard. */
+export type InputKind = 'none' | 'live' | 'sample';
+
+/** Largest audio file accepted by `loadSample` (bytes). */
+export const MAX_SAMPLE_BYTES = 100 * 1024 * 1024;
+/** Longest audio accepted by `loadSample` (seconds). */
+export const MAX_SAMPLE_SECONDS = 10 * 60;
+
 /** Compile the engine and read its pedal catalog (no audio needed). */
 export async function loadEngine(wasmUrl: string): Promise<{ module: WebAssembly.Module; catalog: PedalInfo[] }> {
 	const response = await fetch(wasmUrl);
@@ -51,70 +72,78 @@ export async function loadEngine(wasmUrl: string): Promise<{ module: WebAssembly
 	const module = await WebAssembly.compile(await response.arrayBuffer());
 	const instance = await WebAssembly.instantiate(module, {});
 	const ex = instance.exports as unknown as NplExports;
-	const bytes = new Uint8Array(ex.memory.buffer, ex.npl_catalog_ptr(), ex.npl_catalog_len());
+	// Call into wasm *before* touching memory.buffer: building the catalog
+	// allocates, which can grow (and so detach) the memory's ArrayBuffer.
+	const ptr = ex.npl_catalog_ptr();
+	const len = ex.npl_catalog_len();
+	const bytes = new Uint8Array(ex.memory.buffer, ptr, len);
 	const catalog = JSON.parse(new TextDecoder().decode(bytes)) as PedalInfo[];
 	return { module, catalog };
 }
 
 /** Audio inputs, with labels once microphone permission has been granted. */
 export async function listInputDevices(): Promise<MediaDeviceInfo[]> {
+	if (!navigator.mediaDevices?.enumerateDevices) return [];
 	const devices = await navigator.mediaDevices.enumerateDevices();
 	return devices.filter((d) => d.kind === 'audioinput');
 }
 
-/** A running pedalboard: guitar in -> engine -> speakers. */
+/** A running pedalboard: an input source -> engine -> speakers. */
 export class Pedalboard {
 	readonly catalog: PedalInfo[];
 	private nextId = 1;
 	private pending = new Map<number, (reply: Extract<FromWorklet, { type: 'reply' }>) => void>();
 	private meterListeners = new Set<(m: Meter) => void>();
 	private errorListeners = new Set<(message: string) => void>();
+	private sampleEndListeners = new Set<() => void>();
+
+	// Live input
+	private stream: MediaStream | null = null;
+	private liveSource: MediaStreamAudioSourceNode | null = null;
+
+	// Sample player
+	private sample: AudioBuffer | null = null;
+	private sampleInfo: SampleInfo | null = null;
+	private player: AudioBufferSourceNode | null = null;
+	private playStartedAt = 0; // ctx.currentTime when playback (re)started
+	private playOffset = 0; // seconds into the sample at that moment
+	private looping = true;
 
 	private constructor(
 		private readonly ctx: AudioContext,
-		private readonly stream: MediaStream,
-		private readonly source: MediaStreamAudioSourceNode,
 		private readonly node: AudioWorkletNode,
 		catalog: PedalInfo[]
 	) {
 		this.catalog = catalog;
 	}
 
-	/** Must be called from a user gesture (e.g. a button click). */
+	/**
+	 * Start the engine with no input connected. Must be called from a user
+	 * gesture (e.g. a button click) so the browser allows audio to start.
+	 */
 	static async start(opts: StartOptions): Promise<Pedalboard> {
 		const { module, catalog } = await loadEngine(opts.wasmUrl);
-
 		const ctx = new AudioContext({ latencyHint: 'interactive' });
-		await ctx.audioWorklet.addModule(workletUrl);
-
-		// Turn off all voice processing: it would destroy a guitar signal.
-		const stream = await navigator.mediaDevices.getUserMedia({
-			audio: {
-				deviceId: opts.deviceId ? { exact: opts.deviceId } : undefined,
-				echoCancellation: false,
-				noiseSuppression: false,
-				autoGainControl: false,
-				channelCount: { ideal: 1 }
-			}
-		});
-
-		const source = ctx.createMediaStreamSource(stream);
-		const node = new AudioWorkletNode(ctx, PROCESSOR_NAME, {
-			numberOfInputs: 1,
-			numberOfOutputs: 1,
-			outputChannelCount: [2],
-			channelCount: 1,
-			channelCountMode: 'explicit',
-			channelInterpretation: 'speakers'
-		});
-
-		const board = new Pedalboard(ctx, stream, source, node, catalog);
-		await board.load(module);
-
-		source.connect(node);
-		node.connect(ctx.destination);
-		await ctx.resume();
-		return board;
+		try {
+			await ctx.audioWorklet.addModule(workletUrl);
+			const node = new AudioWorkletNode(ctx, PROCESSOR_NAME, {
+				numberOfInputs: 1,
+				numberOfOutputs: 1,
+				outputChannelCount: [2],
+				// Everything is downmixed to mono before the engine.
+				channelCount: 1,
+				channelCountMode: 'explicit',
+				channelInterpretation: 'speakers'
+			});
+			const board = new Pedalboard(ctx, node, catalog);
+			await board.load(module);
+			node.connect(ctx.destination);
+			await ctx.resume();
+			return board;
+		} catch (err) {
+			await ctx.close();
+			throw err;
+		}
 	}
 
 	private load(module: WebAssembly.Module): Promise<void> {
@@ -153,6 +182,8 @@ export class Pedalboard {
 		});
 	}
 
+	// ---------------------------------------------------------------- pedals
+
 	/** Append a pedal by catalog index. Resolves to its slot index. */
 	async addPedal(registryIndex: number): Promise<number> {
 		const reply = await this.request({ type: 'add', id: this.nextId++, registryIndex });
@@ -174,6 +205,181 @@ export class Pedalboard {
 		this.post({ type: 'bypass', slot, bypassed });
 	}
 
+	// ---------------------------------------------------------------- inputs
+
+	/** What currently feeds the engine. */
+	get input(): InputKind {
+		if (this.liveSource) return 'live';
+		if (this.sample) return 'sample';
+		return 'none';
+	}
+
+	/**
+	 * Use a live input (audio interface or microphone). Stops the sample player.
+	 * Throws a readable error if there is no input device or permission is denied.
+	 */
+	async useLiveInput(deviceId?: string): Promise<void> {
+		if (!navigator.mediaDevices?.getUserMedia) {
+			throw new Error('This browser does not support audio input. Load a sample instead.');
+		}
+		let stream: MediaStream;
+		try {
+			// Turn off all voice processing: it would destroy a guitar signal.
+			stream = await navigator.mediaDevices.getUserMedia({
+				audio: {
+					deviceId: deviceId ? { exact: deviceId } : undefined,
+					echoCancellation: false,
+					noiseSuppression: false,
+					autoGainControl: false,
+					channelCount: { ideal: 1 }
+				}
+			});
+		} catch (err) {
+			const name = err instanceof DOMException ? err.name : '';
+			if (name === 'NotFoundError' || name === 'OverconstrainedError') {
+				throw new Error('No audio input found. Connect an audio interface or microphone, or load a sample instead.');
+			}
+			if (name === 'NotAllowedError' || name === 'SecurityError') {
+				throw new Error('Microphone access was blocked. Allow it in the browser address bar, or load a sample instead.');
+			}
+			throw err;
+		}
+		this.disconnectInput();
+		this.stream = stream;
+		this.liveSource = this.ctx.createMediaStreamSource(stream);
+		this.liveSource.connect(this.node);
+	}
+
+	/**
+	 * Decode an audio file (WAV, MP3, OGG, FLAC, AAC... whatever the browser
+	 * supports) as the input sample. Nothing is uploaded: the file stays in
+	 * the browser. Disconnects any live input. Does not start playback.
+	 */
+	async loadSample(file: Blob, name = file instanceof File ? file.name : 'sample'): Promise<SampleInfo> {
+		if (file.size > MAX_SAMPLE_BYTES) {
+			throw new Error(`That file is too large (max ${MAX_SAMPLE_BYTES / 1024 / 1024} MB).`);
+		}
+		let buffer: AudioBuffer;
+		try {
+			buffer = await this.ctx.decodeAudioData(await file.arrayBuffer());
+		} catch {
+			throw new Error(`Could not read "${name}". Try a WAV, MP3, OGG or FLAC file.`);
+		}
+		if (buffer.duration > MAX_SAMPLE_SECONDS) {
+			throw new Error(`That sample is too long (max ${MAX_SAMPLE_SECONDS / 60} minutes).`);
+		}
+		return this.setSample(buffer, name);
+	}
+
+	/** Load the built-in synthesized guitar riff as the input sample. */
+	loadDemo(): SampleInfo {
+		const data = renderDemoRiff(this.ctx.sampleRate);
+		const buffer = this.ctx.createBuffer(1, data.length, this.ctx.sampleRate);
+		buffer.copyToChannel(data, 0);
+		return this.setSample(buffer, 'Demo riff (synthesized guitar)');
+	}
+
+	private setSample(buffer: AudioBuffer, name: string): SampleInfo {
+		this.disconnectInput();
+		this.sample = buffer;
+		this.playOffset = 0;
+		this.sampleInfo = { name, duration: buffer.duration, sampleRate: buffer.sampleRate, channels: buffer.numberOfChannels };
+		return this.sampleInfo;
+	}
+
+	/** The loaded sample, if any. */
+	get currentSample(): SampleInfo | null {
+		return this.sampleInfo;
+	}
+
+	get isPlaying(): boolean {
+		return this.player !== null;
+	}
+
+	/** Loop the sample (default on). Takes effect immediately. */
+	setLoop(loop: boolean) {
+		this.looping = loop;
+		if (this.player) this.player.loop = loop;
+	}
+
+	/** Start or resume the loaded sample. */
+	play() {
+		if (!this.sample || this.player) return;
+		const player = this.ctx.createBufferSource();
+		player.buffer = this.sample;
+		player.loop = this.looping;
+		player.connect(this.node);
+		player.onended = () => {
+			if (this.player !== player) return; // stopped by pause()/stop()
+			this.player = null;
+			this.playOffset = 0;
+			for (const l of this.sampleEndListeners) l();
+		};
+		if (this.playOffset >= this.sample.duration) this.playOffset = 0;
+		player.start(0, this.playOffset);
+		this.playStartedAt = this.ctx.currentTime;
+		this.player = player;
+	}
+
+	/** Pause, keeping the position. */
+	pause() {
+		if (!this.player) return;
+		this.playOffset = this.position();
+		this.stopPlayer();
+	}
+
+	/** Stop and rewind to the start. */
+	stop() {
+		this.stopPlayer();
+		this.playOffset = 0;
+	}
+
+	/** Jump to `seconds` into the sample. */
+	seek(seconds: number) {
+		if (!this.sample) return;
+		const wasPlaying = this.isPlaying;
+		this.stopPlayer();
+		this.playOffset = Math.min(Math.max(0, seconds), this.sample.duration);
+		if (wasPlaying) this.play();
+	}
+
+	/** Current playback position in seconds. */
+	position(): number {
+		if (!this.sample) return 0;
+		if (!this.player) return this.playOffset;
+		const t = this.playOffset + (this.ctx.currentTime - this.playStartedAt);
+		const d = this.sample.duration;
+		return this.player.loop ? t % d : Math.min(t, d);
+	}
+
+	private stopPlayer() {
+		const p = this.player;
+		this.player = null;
+		if (p) {
+			p.onended = null;
+			p.stop();
+			p.disconnect();
+		}
+	}
+
+	/** Disconnect whatever feeds the engine (live input or sample). */
+	disconnectInput() {
+		this.stopPlayer();
+		this.sample = null;
+		this.sampleInfo = null;
+		this.playOffset = 0;
+		if (this.liveSource) {
+			this.liveSource.disconnect();
+			this.liveSource = null;
+		}
+		if (this.stream) {
+			for (const track of this.stream.getTracks()) track.stop();
+			this.stream = null;
+		}
+	}
+
+	// ---------------------------------------------------------------- events & info
+
 	onMeter(listener: (m: Meter) => void): () => void {
 		this.meterListeners.add(listener);
 		return () => this.meterListeners.delete(listener);
@@ -184,6 +390,12 @@ export class Pedalboard {
 		return () => this.errorListeners.delete(listener);
 	}
 
+	/** Called when a non-looping sample reaches its end. */
+	onSampleEnded(listener: () => void): () => void {
+		this.sampleEndListeners.add(listener);
+		return () => this.sampleEndListeners.delete(listener);
+	}
+
 	latency(): LatencyInfo {
 		return {
 			sampleRate: this.ctx.sampleRate,
@@ -192,10 +404,10 @@ export class Pedalboard {
 		};
 	}
 
-	async stop(): Promise<void> {
-		this.source.disconnect();
+	/** Disconnect everything and close the audio context. */
+	async shutdown(): Promise<void> {
+		this.disconnectInput();
 		this.node.disconnect();
-		for (const track of this.stream.getTracks()) track.stop();
 		await this.ctx.close();
 	}
 }
