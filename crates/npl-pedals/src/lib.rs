@@ -15,6 +15,7 @@ mod dark_matter_engine;
 mod echo_archive;
 mod proto_fuzz;
 mod starve_machine;
+mod tidal_memory;
 mod velvet_amp;
 mod vox_machine;
 
@@ -23,6 +24,7 @@ pub use dark_matter_engine::DarkMatterEngine;
 pub use echo_archive::EchoArchive;
 pub use proto_fuzz::ProtoFuzz;
 pub use starve_machine::StarveMachine;
+pub use tidal_memory::TidalMemory;
 pub use velvet_amp::VelvetAmp;
 pub use vox_machine::VoxMachine;
 
@@ -166,6 +168,7 @@ pub const REGISTRY: &[(&PedalDescriptor, PedalFactory)] = &[
     (&echo_archive::DESCRIPTOR, || Box::new(EchoArchive::new())),
     (&velvet_amp::DESCRIPTOR, || Box::new(VelvetAmp::new())),
     (&vox_machine::DESCRIPTOR, || Box::new(VoxMachine::new())),
+    (&tidal_memory::DESCRIPTOR, || Box::new(TidalMemory::new())),
 ];
 
 /// Create a pedal by its stable id.
