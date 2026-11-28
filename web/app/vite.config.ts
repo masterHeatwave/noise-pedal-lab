@@ -22,6 +22,10 @@ export default defineConfig({
 			adapter: adapter({ fallback: '404.html' })
 		})
 	],
-	server: { headers: isolationHeaders },
+	server: {
+		headers: isolationHeaders,
+		// Allow GitHub Codespaces' forwarded addresses (*.app.github.dev).
+		allowedHosts: ['.app.github.dev']
+	},
 	preview: { headers: isolationHeaders }
 });
