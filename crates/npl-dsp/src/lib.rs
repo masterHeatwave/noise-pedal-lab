@@ -8,6 +8,7 @@
 //!
 //! Pedals (in `npl-pedals`) are assembled from these blocks.
 
+pub mod biquad;
 pub mod delay;
 pub mod filter;
 pub mod oversample;
@@ -16,8 +17,10 @@ pub mod reverb;
 pub mod shaper;
 pub mod smoother;
 pub mod supply;
+pub mod tonestack;
 pub mod util;
 
+pub use biquad::Biquad;
 pub use delay::{DelayLine, Lfo, Wave};
 pub use filter::{DcBlocker, OnePoleHighpass, OnePoleLowpass, Svf, SvfOut};
 pub use oversample::Oversampler2x;
@@ -25,3 +28,4 @@ pub use pitch::PitchShifter;
 pub use reverb::SpaceReverb;
 pub use smoother::Smoother;
 pub use supply::StarvedSupply;
+pub use tonestack::{ToneStack, ToneStackParts};

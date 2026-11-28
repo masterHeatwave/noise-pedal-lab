@@ -15,12 +15,14 @@ mod dark_matter_engine;
 mod echo_archive;
 mod proto_fuzz;
 mod starve_machine;
+mod velvet_amp;
 
 pub use boost::Boost;
 pub use dark_matter_engine::DarkMatterEngine;
 pub use echo_archive::EchoArchive;
 pub use proto_fuzz::ProtoFuzz;
 pub use starve_machine::StarveMachine;
+pub use velvet_amp::VelvetAmp;
 
 /// Display unit of a parameter, used by the UI to format values.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -160,6 +162,7 @@ pub const REGISTRY: &[(&PedalDescriptor, PedalFactory)] = &[
         Box::new(DarkMatterEngine::new())
     }),
     (&echo_archive::DESCRIPTOR, || Box::new(EchoArchive::new())),
+    (&velvet_amp::DESCRIPTOR, || Box::new(VelvetAmp::new())),
 ];
 
 /// Create a pedal by its stable id.
