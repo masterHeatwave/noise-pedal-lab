@@ -21,7 +21,7 @@
 	let devices: MediaDeviceInfo[] = $state([]);
 	let deviceId = $state('');
 	let pedals: BoardPedal[] = $state([]);
-	let meter: Meter = $state({ inputPeak: 0, outputPeak: 0 });
+	let meter: Meter = $state({ inputPeak: 0, outputPeak: 0, indicators: [] });
 	let latency: LatencyInfo | null = $state(null);
 	let addIndex = $state(0);
 	let nextKey = 0;
@@ -198,6 +198,7 @@
 				<PedalCard
 					pedal={p.info}
 					values={p.values}
+					indicators={meter.indicators[slot]}
 					bypassed={p.bypassed}
 					onparam={(param, value) => setParam(slot, param, value)}
 					onbypass={(b) => setBypass(slot, b)}

@@ -3,7 +3,7 @@
 // UI) talks to audio only through this module.
 //
 // Signal flow:
-//   [live input | sample player] -> AudioWorklet (npl.wasm engine) -> speakers
+//   [live input | sample player] -> AudioWorklet (npl.wasm engine, stereo) -> speakers
 //
 // The engine runs without any input connected, so the app works on machines
 // with no audio interface or microphone: load a sample (or the demo track) instead.
@@ -18,10 +18,15 @@ export interface ParamInfo {
 	min: number;
 	max: number;
 	default: number;
-	/** '', 'dB', 'Hz', '%', 'ms', 's', 'st' (semitones) or 'switch' (0 = off, 1 = on). */
+	/**
+	 * '', 'dB', 'Hz', '%', 'ms', 's', 'st' (semitones), 'switch' (0 = off, 1 = on),
+	 * 'choice' (value = index into `options`) or 'momentary' (1 while held, 0 when released).
+	 */
 	unit: string;
 	/** Section label for multi-part pedals (e.g. "Delay"); '' if none. */
 	group: string;
+	/** Option labels for 'choice' parameters; empty otherwise. */
+	options: string[];
 }
 
 export interface PedalInfo {
@@ -30,6 +35,10 @@ export interface PedalInfo {
 	name: string;
 	description: string;
 	params: ParamInfo[];
+	/** Names of the pedal's status lights (e.g. "Beat", "Loop"); usually empty. */
+	indicators: string[];
+	/** Id of a 'choice' param to keep one stored preset per option for, or null. */
+	presetsBy: string | null;
 }
 
 export interface StartOptions {
@@ -48,6 +57,8 @@ export interface LatencyInfo {
 export interface Meter {
 	inputPeak: number;
 	outputPeak: number;
+	/** Status lights per slot, each 0 (off) .. 1 (fully lit). */
+	indicators: number[][];
 }
 
 export interface SampleInfo {
@@ -131,8 +142,8 @@ export class Pedalboard {
 				numberOfInputs: 1,
 				numberOfOutputs: 1,
 				outputChannelCount: [2],
-				// Everything is downmixed to mono before the engine.
-				channelCount: 1,
+				// Stereo in: mono sources are up-mixed to two identical channels.
+				channelCount: 2,
 				channelCountMode: 'explicit',
 				channelInterpretation: 'speakers'
 			});

@@ -12,7 +12,7 @@ export type ToWorklet =
 export type FromWorklet =
 	| { type: 'ready' }
 	| { type: 'reply'; id: number; ok: boolean; slot?: number; error?: string }
-	| { type: 'meter'; inputPeak: number; outputPeak: number }
+	| { type: 'meter'; inputPeak: number; outputPeak: number; indicators: number[][] }
 	| { type: 'error'; message: string };
 
 /** The C-style ABI exported by the `npl-wasm` crate. */
@@ -22,6 +22,10 @@ export interface NplExports {
 	npl_io_ptr(): number;
 	npl_max_block(): number;
 	npl_process(len: number): void;
+	npl_io_ptr_r(): number;
+	npl_process_stereo(len: number): void;
+	npl_indicator_count(slot: number): number;
+	npl_indicator(slot: number, index: number): number;
 	npl_add_pedal(registryIndex: number): number;
 	npl_remove_pedal(slot: number): number;
 	npl_set_param(slot: number, param: number, value: number): void;
