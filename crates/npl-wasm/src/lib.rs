@@ -110,7 +110,7 @@ pub extern "C" fn npl_catalog_len() -> u32 {
 /// Build the catalog JSON by hand (no serde, keeps the .wasm small).
 ///
 /// Shape: `[{ "index", "id", "name", "description", "params": [{ "index",
-/// "id", "name", "min", "max", "default", "unit" }] }]`
+/// "id", "name", "min", "max", "default", "unit", "group" }] }]`
 pub fn catalog_json() -> String {
     let mut out = String::from("[");
     for (i, (d, _)) in REGISTRY.iter().enumerate() {
@@ -128,13 +128,14 @@ pub fn catalog_json() -> String {
                 out.push(',');
             }
             out.push_str(&format!(
-                "{{\"index\":{j},\"id\":{},\"name\":{},\"min\":{},\"max\":{},\"default\":{},\"unit\":{}}}",
+                "{{\"index\":{j},\"id\":{},\"name\":{},\"min\":{},\"max\":{},\"default\":{},\"unit\":{},\"group\":{}}}",
                 json_str(p.id),
                 json_str(p.name),
                 json_num(p.min),
                 json_num(p.max),
                 json_num(p.default),
-                json_str(unit_str(p.unit))
+                json_str(unit_str(p.unit)),
+                json_str(p.group)
             ));
         }
         out.push_str("]}");

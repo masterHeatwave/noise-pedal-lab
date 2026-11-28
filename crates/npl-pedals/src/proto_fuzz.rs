@@ -31,6 +31,7 @@ pub(crate) static DESCRIPTOR: PedalDescriptor = PedalDescriptor {
             max: 1.0,
             default: 0.6,
             unit: Unit::Normalized,
+            group: "",
         },
         ParamDescriptor {
             id: "tone",
@@ -39,6 +40,7 @@ pub(crate) static DESCRIPTOR: PedalDescriptor = PedalDescriptor {
             max: 1.0,
             default: 0.5,
             unit: Unit::Normalized,
+            group: "",
         },
         ParamDescriptor {
             id: "level",
@@ -47,6 +49,7 @@ pub(crate) static DESCRIPTOR: PedalDescriptor = PedalDescriptor {
             max: 6.0,
             default: -12.0,
             unit: Unit::Decibels,
+            group: "",
         },
     ],
 };
