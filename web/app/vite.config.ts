@@ -2,6 +2,9 @@ import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { defineConfig } from 'vite';
 
+// Node's process global (avoids adding @types/node just for this file).
+declare const process: { env: Record<string, string | undefined> };
+
 // Cross-origin isolation enables SharedArrayBuffer (used later for lock-free
 // parameter passing to the audio thread). Production hosting sets the same
 // headers via static/_headers.
@@ -23,6 +26,9 @@ export default defineConfig({
 		})
 	],
 	server: {
+		// In GitHub Codespaces, listen on all interfaces so the port forwarder
+		// can always reach the dev server (locally it stays on localhost only).
+		host: process.env.CODESPACES ? '0.0.0.0' : undefined,
 		headers: isolationHeaders,
 		// Allow GitHub Codespaces' forwarded addresses (*.app.github.dev).
 		allowedHosts: ['.app.github.dev']
