@@ -11,10 +11,12 @@
 //! Pedals are *inspired by* real circuits but use original names.
 
 mod boost;
+mod dark_matter_engine;
 mod proto_fuzz;
 mod starve_machine;
 
 pub use boost::Boost;
+pub use dark_matter_engine::DarkMatterEngine;
 pub use proto_fuzz::ProtoFuzz;
 pub use starve_machine::StarveMachine;
 
@@ -26,6 +28,11 @@ pub enum Unit {
     Decibels,
     Hertz,
     Percent,
+    Milliseconds,
+    Seconds,
+    Semitones,
+    /// An on/off switch: 0.0 = off, 1.0 = on (values >= 0.5 count as on).
+    Switch,
 }
 
 impl Unit {
@@ -35,6 +42,10 @@ impl Unit {
             Unit::Decibels => "dB",
             Unit::Hertz => "Hz",
             Unit::Percent => "%",
+            Unit::Milliseconds => "ms",
+            Unit::Seconds => "s",
+            Unit::Semitones => "st",
+            Unit::Switch => "switch",
         }
     }
 }
@@ -50,6 +61,8 @@ pub struct ParamDescriptor {
     pub max: f32,
     pub default: f32,
     pub unit: Unit,
+    /// Section label for pedals with several parts (e.g. "Delay"); "" if none.
+    pub group: &'static str,
 }
 
 /// Static description of a pedal model.
@@ -97,6 +110,9 @@ pub const REGISTRY: &[(&PedalDescriptor, PedalFactory)] = &[
     (&starve_machine::DESCRIPTOR, || {
         Box::new(StarveMachine::new())
     }),
+    (&dark_matter_engine::DESCRIPTOR, || {
+        Box::new(DarkMatterEngine::new())
+    }),
 ];
 
 /// Create a pedal by its stable id.
@@ -105,6 +121,45 @@ pub fn create(id: &str) -> Option<Box<dyn Pedal>> {
         .iter()
         .find(|(d, _)| d.id == id)
         .map(|(_, make)| make())
+}
+
+/// A parameter with no group (the common case). Use in `const`/`static` items:
+/// `ParamDescriptor { group: "Delay", ..param("time", "Time", 20.0, 1000.0, 400.0, Unit::Milliseconds) }`.
+pub const fn param(
+    id: &'static str,
+    name: &'static str,
+    min: f32,
+    max: f32,
+    default: f32,
+    unit: Unit,
+) -> ParamDescriptor {
+    ParamDescriptor {
+        id,
+        name,
+        min,
+        max,
+        default,
+        unit,
+        group: "",
+    }
+}
+
+/// An on/off switch parameter in a group.
+pub const fn switch(
+    id: &'static str,
+    name: &'static str,
+    default_on: bool,
+    group: &'static str,
+) -> ParamDescriptor {
+    ParamDescriptor {
+        id,
+        name,
+        min: 0.0,
+        max: 1.0,
+        default: if default_on { 1.0 } else { 0.0 },
+        unit: Unit::Switch,
+        group,
+    }
 }
 
 /// Clamp `value` into a parameter's range.

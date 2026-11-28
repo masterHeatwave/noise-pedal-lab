@@ -19,8 +19,10 @@ export interface ParamInfo {
 	min: number;
 	max: number;
 	default: number;
-	/** '', 'dB', 'Hz' or '%'. */
+	/** '', 'dB', 'Hz', '%', 'ms', 's', 'st' (semitones) or 'switch' (0 = off, 1 = on). */
 	unit: string;
+	/** Section label for multi-part pedals (e.g. "Delay"); '' if none. */
+	group: string;
 }
 
 export interface PedalInfo {

@@ -15,6 +15,7 @@ pub(crate) static DESCRIPTOR: PedalDescriptor = PedalDescriptor {
         max: 24.0,
         default: 0.0,
         unit: Unit::Decibels,
+        group: "",
     }],
 };
 
