@@ -24,3 +24,6 @@ web/app/static/npl.wasm
 .DS_Store
 Thumbs.db
 .idea/
+
+# Local test audio (synthesized or personal; not part of the repo)
+/samples/
