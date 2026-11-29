@@ -19,7 +19,7 @@
 //!          Disintegrate = output level (it is loud).
 //! ```
 
-use crate::{ParamDescriptor, Pedal, PedalDescriptor, Unit, clamp_param, switch};
+use crate::{ParamDescriptor, Pedal, PedalDescriptor, Unit, ValueDisplay, clamp_param, switch};
 use npl_dsp::{
     DcBlocker, DelayLine, Lfo, OnePoleHighpass, OnePoleLowpass, Oversampler2x, Smoother,
     SpaceReverb, Wave,
@@ -60,6 +60,7 @@ const fn p(
         unit,
         group,
         options: &[],
+        display: ValueDisplay::Auto,
     }
 }
 

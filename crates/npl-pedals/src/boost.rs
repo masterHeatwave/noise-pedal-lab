@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! A clean boost: the simplest possible pedal, used to test the whole signal path.
 
-use crate::{ParamDescriptor, Pedal, PedalDescriptor, Unit, clamp_param};
+use crate::{ParamDescriptor, Pedal, PedalDescriptor, Unit, ValueDisplay, clamp_param};
 use npl_dsp::{Smoother, util::db_to_gain};
 
 pub(crate) static DESCRIPTOR: PedalDescriptor = PedalDescriptor {
@@ -17,6 +17,7 @@ pub(crate) static DESCRIPTOR: PedalDescriptor = PedalDescriptor {
         unit: Unit::Decibels,
         group: "",
         options: &[],
+        display: ValueDisplay::Auto,
     }],
     indicators: &[],
     presets_by: None,

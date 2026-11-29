@@ -22,7 +22,9 @@
 //! In stereo, each side runs through its own identical amp (a "wet/dry"
 //! two-amp rig), so stereo pedals before it keep their width.
 
-use crate::{ParamDescriptor, Pedal, PedalDescriptor, Unit, choice, clamp_param, param, switch};
+use crate::{
+    ParamDescriptor, Pedal, PedalDescriptor, Unit, ValueDisplay, choice, clamp_param, param, switch,
+};
 use npl_dsp::{
     Biquad, DcBlocker, OnePoleHighpass, OnePoleLowpass, Oversampler2x, Smoother, ToneStack,
     ToneStackParts,
@@ -49,6 +51,11 @@ const fn dial(id: &'static str, name: &'static str, default: f32) -> ParamDescri
         unit: Unit::Normalized,
         group: "",
         options: &[],
+        // Printed like the real knobs: 1 fully counter-clockwise, 10 fully clockwise.
+        display: ValueDisplay::Dial {
+            from: 1.0,
+            to: 10.0,
+        },
     }
 }
 

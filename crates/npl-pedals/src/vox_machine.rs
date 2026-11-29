@@ -24,7 +24,7 @@
 //!    reconstruction filter** (2-pole ~5.5 kHz + 1-pole) that rounds the
 //!    steps into a warm, synthetic, slightly vocal tone.
 
-use crate::{ParamDescriptor, Pedal, PedalDescriptor, Unit, choice, clamp_param};
+use crate::{ParamDescriptor, Pedal, PedalDescriptor, Unit, ValueDisplay, choice, clamp_param};
 use npl_dsp::{DcBlocker, OnePoleHighpass, OnePoleLowpass, Smoother, Svf, util::sanitize};
 
 const VOLUME: usize = 0;
@@ -43,6 +43,7 @@ const fn knob(id: &'static str, name: &'static str, default: f32) -> ParamDescri
         unit: Unit::Normalized,
         group: "",
         options: &[],
+        display: ValueDisplay::Auto,
     }
 }
 

@@ -20,7 +20,7 @@
 //! - The feedback loop sings on its own at high gain; the guitar and the
 //!   sagging supply push it around (insect/helicopter noises).
 
-use crate::{ParamDescriptor, Pedal, PedalDescriptor, Unit, clamp_param};
+use crate::{ParamDescriptor, Pedal, PedalDescriptor, Unit, ValueDisplay, clamp_param};
 use npl_dsp::{
     DcBlocker, OnePoleHighpass, OnePoleLowpass, Oversampler2x, Smoother, StarvedSupply, Svf,
     shaper::asym_clip,
@@ -46,6 +46,7 @@ pub(crate) static DESCRIPTOR: PedalDescriptor = PedalDescriptor {
             unit: Unit::Decibels,
             group: "",
             options: &[],
+            display: ValueDisplay::Auto,
         },
         ParamDescriptor {
             id: "primary",
@@ -56,6 +57,7 @@ pub(crate) static DESCRIPTOR: PedalDescriptor = PedalDescriptor {
             unit: Unit::Normalized,
             group: "",
             options: &[],
+            display: ValueDisplay::Auto,
         },
         ParamDescriptor {
             id: "secondary",
@@ -66,6 +68,7 @@ pub(crate) static DESCRIPTOR: PedalDescriptor = PedalDescriptor {
             unit: Unit::Normalized,
             group: "",
             options: &[],
+            display: ValueDisplay::Auto,
         },
         ParamDescriptor {
             id: "starve",
@@ -76,6 +79,7 @@ pub(crate) static DESCRIPTOR: PedalDescriptor = PedalDescriptor {
             unit: Unit::Normalized,
             group: "",
             options: &[],
+            display: ValueDisplay::Auto,
         },
     ],
     indicators: &[],

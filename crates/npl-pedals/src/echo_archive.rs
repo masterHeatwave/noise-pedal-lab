@@ -21,7 +21,10 @@
 //! signal backwards instead. With the pedal bypassed, pressing it erases the
 //! loop. With a mono input the echoes ping-pong between left and right.
 
-use crate::{ParamDescriptor, Pedal, PedalDescriptor, Unit, choice, clamp_param, momentary};
+use crate::{
+    ParamDescriptor, Pedal, PedalDescriptor, Scale, Unit, ValueDisplay, choice, clamp_param,
+    momentary,
+};
 use npl_dsp::{
     DelayLine, Lfo, Smoother, Svf, Wave,
     util::{map_log, sanitize},
@@ -48,6 +51,36 @@ const MODES: &[&str] = &[
     "Déjà Vu · Loop",
 ];
 
+/// Delay taper: mostly exponential, fine control of short times, full range at the top.
+const DELAY_CURVE: f32 = 2.2;
+
+const fn delay_range(lo: f32, hi: f32) -> Scale {
+    Scale::Power {
+        lo,
+        hi,
+        curve: DELAY_CURVE,
+        unit: Unit::Milliseconds,
+    }
+}
+
+/// What the Delay knob does in each mode (same order as [`MODES`]): a time in
+/// ms, or the loop's playback speed. Used by the DSP and shown by the UI.
+const DELAY_SCALES: [Scale; 8] = [
+    delay_range(1.8, 3150.0),
+    delay_range(0.6, 1050.0),
+    delay_range(0.2, 350.0),
+    delay_range(1.8, 3150.0),
+    delay_range(0.6, 1050.0),
+    delay_range(0.6, 1050.0),
+    delay_range(0.2, 3150.0),
+    // Loop: speed 0.5x .. 2x, noon = 1x.
+    Scale::Exp {
+        lo: 0.5,
+        hi: 2.0,
+        unit: Unit::Multiplier,
+    },
+];
+
 const fn knob(id: &'static str, name: &'static str, default: f32) -> ParamDescriptor {
     ParamDescriptor {
         id,
@@ -58,6 +91,7 @@ const fn knob(id: &'static str, name: &'static str, default: f32) -> ParamDescri
         unit: Unit::Normalized,
         group: "",
         options: &[],
+        display: ValueDisplay::Auto,
     }
 }
 
@@ -70,7 +104,10 @@ pub(crate) static DESCRIPTOR: PedalDescriptor = PedalDescriptor {
         knob("decay", "Decay", 0.0),
         knob("filter", "Filter", 0.5),
         knob("repeats", "Repeats", 0.35),
-        knob("delay", "Delay", 0.5),
+        knob("delay", "Delay", 0.5).shown(ValueDisplay::ByChoice {
+            choice: "mode",
+            scales: &DELAY_SCALES,
+        }),
         choice("mode", "Mode", MODES, 1),
         momentary("tap", "Tap / Record"),
     ],
@@ -107,13 +144,11 @@ impl Mode {
     }
 
     /// Delay-knob range in milliseconds (min at fully counter-clockwise).
+    /// The Loop mode has no delay time (its knob is a speed); it keeps the 1 s range.
     fn range_ms(self) -> (f32, f32) {
-        match self {
-            Mode::Echo3 | Mode::Multi3 => (1.8, 3150.0),
-            Mode::Echo1 | Mode::Multi1 | Mode::Multi1Rev => (0.6, 1050.0),
-            Mode::EchoMod => (0.2, 350.0),
-            Mode::Reverse => (0.2, 3150.0),
-            Mode::Loop => (0.6, 1050.0),
+        match DELAY_SCALES[self as usize] {
+            Scale::Power { lo, hi, .. } => (lo, hi),
+            Scale::Exp { .. } => (0.6, 1050.0),
         }
     }
 
@@ -320,8 +355,7 @@ impl EchoArchive {
         let (lo, hi) = self.mode.range_ms();
         match self.tapped_ms {
             Some(t) => t.clamp(lo, hi),
-            // Mostly-exponential taper: fine control of short times, full range at the top.
-            None => lo + (hi - lo) * self.delay_knob.powf(2.2),
+            None => DELAY_SCALES[self.mode as usize].at(self.delay_knob),
         }
     }
 
@@ -887,7 +921,7 @@ impl Pedal for EchoArchive {
                 } else if decay > 0.98 {
                     self.forward = true;
                 }
-                let speed = 2f64.powf(((self.delay_knob - 0.5) * 2.0) as f64);
+                let speed = DELAY_SCALES[Mode::Loop as usize].at(self.delay_knob) as f64;
                 let lp = self.loop_playback(speed);
                 let tilt = self.tilt;
                 let mut lp_f = [0.0; 2];
@@ -1059,6 +1093,29 @@ mod tests {
         }
         p.set_param(DELAY, 1.0);
         assert!((p.delay_ms() - 3150.0).abs() < 1.0);
+    }
+
+    #[test]
+    fn shown_delay_matches_dsp() {
+        // The UI prints DELAY_SCALES[mode].at(knob): it must be the real delay time.
+        assert_eq!(DELAY_SCALES.len(), MODES.len());
+        let mut p = pedal(&[]);
+        for (i, scale) in DELAY_SCALES.iter().enumerate() {
+            p.mode = Mode::from_index(i);
+            assert_eq!(p.mode as usize, i, "Mode order must follow MODES");
+            if p.mode == Mode::Loop {
+                assert_eq!(scale.unit(), Unit::Multiplier);
+                continue;
+            }
+            for k in [0.0, 0.1, 0.37, 0.5, 0.9, 1.0] {
+                p.delay_knob = k;
+                assert_eq!(p.delay_ms(), scale.at(k), "mode {i}, knob {k}");
+            }
+        }
+        // Loop speed: noon = 1x, ends 0.5x and 2x.
+        let s = DELAY_SCALES[Mode::Loop as usize];
+        assert!((s.at(0.5) - 1.0).abs() < 1e-6);
+        assert!((s.at(0.0) - 0.5).abs() < 1e-6 && (s.at(1.0) - 2.0).abs() < 1e-6);
     }
 
     #[test]

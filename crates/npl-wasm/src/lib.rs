@@ -13,7 +13,7 @@
 
 use core::cell::RefCell;
 use npl_engine::Engine;
-use npl_pedals::{REGISTRY, Unit};
+use npl_pedals::{REGISTRY, Scale, Unit, ValueDisplay};
 
 /// Largest block `npl_process` accepts. AudioWorklet uses 128.
 pub const MAX_BLOCK: usize = 1024;
@@ -141,8 +141,13 @@ pub extern "C" fn npl_catalog_len() -> u32 {
 /// Build the catalog JSON by hand (no serde, keeps the .wasm small).
 ///
 /// Shape: `[{ "index", "id", "name", "description", "params": [{ "index",
-/// "id", "name", "min", "max", "default", "unit", "group", "options" }],
+/// "id", "name", "min", "max", "default", "unit", "group", "options", "display" }],
 /// "indicators": [names], "presetsBy": param id | null }]`
+///
+/// `display` is null (format by unit) or one of
+/// `{"kind":"dial","from","to"}`,
+/// `{"kind":"byChoice","choice":id,"scales":[{"kind":"power","lo","hi","curve","unit"} | {"kind":"exp","lo","hi","unit"}]}`,
+/// `{"kind":"detents","values":[..],"unit","glide":switch id | null}`.
 pub fn catalog_json() -> String {
     let mut out = String::from("[");
     for (i, (d, _)) in REGISTRY.iter().enumerate() {
@@ -160,7 +165,7 @@ pub fn catalog_json() -> String {
                 out.push(',');
             }
             out.push_str(&format!(
-                "{{\"index\":{j},\"id\":{},\"name\":{},\"min\":{},\"max\":{},\"default\":{},\"unit\":{},\"group\":{},\"options\":{}}}",
+                "{{\"index\":{j},\"id\":{},\"name\":{},\"min\":{},\"max\":{},\"default\":{},\"unit\":{},\"group\":{},\"options\":{},\"display\":{}}}",
                 json_str(p.id),
                 json_str(p.name),
                 json_num(p.min),
@@ -168,7 +173,8 @@ pub fn catalog_json() -> String {
                 json_num(p.default),
                 json_str(unit_str(p.unit)),
                 json_str(p.group),
-                json_list(p.options)
+                json_list(p.options),
+                display_json(&p.display)
             ));
         }
         out.push_str(&format!(
@@ -179,6 +185,61 @@ pub fn catalog_json() -> String {
     }
     out.push(']');
     out
+}
+
+fn display_json(d: &ValueDisplay) -> String {
+    match *d {
+        ValueDisplay::Auto => "null".into(),
+        ValueDisplay::Dial { from, to } => format!(
+            "{{\"kind\":\"dial\",\"from\":{},\"to\":{}}}",
+            json_num(from),
+            json_num(to)
+        ),
+        ValueDisplay::ByChoice { choice, scales } => {
+            let inner: Vec<String> = scales.iter().map(scale_json).collect();
+            format!(
+                "{{\"kind\":\"byChoice\",\"choice\":{},\"scales\":[{}]}}",
+                json_str(choice),
+                inner.join(",")
+            )
+        }
+        ValueDisplay::Detents {
+            values,
+            unit,
+            glide,
+        } => {
+            let inner: Vec<String> = values.iter().map(|v| json_num(*v)).collect();
+            format!(
+                "{{\"kind\":\"detents\",\"values\":[{}],\"unit\":{},\"glide\":{}}}",
+                inner.join(","),
+                json_str(unit_str(unit)),
+                glide.map_or_else(|| "null".to_string(), json_str)
+            )
+        }
+    }
+}
+
+fn scale_json(s: &Scale) -> String {
+    match *s {
+        Scale::Power {
+            lo,
+            hi,
+            curve,
+            unit,
+        } => format!(
+            "{{\"kind\":\"power\",\"lo\":{},\"hi\":{},\"curve\":{},\"unit\":{}}}",
+            json_num(lo),
+            json_num(hi),
+            json_num(curve),
+            json_str(unit_str(unit))
+        ),
+        Scale::Exp { lo, hi, unit } => format!(
+            "{{\"kind\":\"exp\",\"lo\":{},\"hi\":{},\"unit\":{}}}",
+            json_num(lo),
+            json_num(hi),
+            json_str(unit_str(unit))
+        ),
+    }
 }
 
 fn json_list(items: &[&str]) -> String {
@@ -225,6 +286,16 @@ mod tests {
         for (d, _) in REGISTRY {
             assert!(json.contains(&format!("\"id\":\"{}\"", d.id)));
         }
+    }
+
+    #[test]
+    fn catalog_carries_display_hints() {
+        let json = catalog_json();
+        assert!(json.contains("\"display\":null"));
+        assert!(json.contains("\"kind\":\"dial\",\"from\":1,\"to\":10"));
+        assert!(json.contains("\"kind\":\"byChoice\",\"choice\":\"mode\""));
+        assert!(json.contains("\"kind\":\"exp\",\"lo\":0.5,\"hi\":2,\"unit\":\"x\""));
+        assert!(json.contains("\"kind\":\"detents\",\"values\":[2000,3000,4000,6000,8000,12000,16000,24000,32000,48000,64000],\"unit\":\"Hz\",\"glide\":\"smooth\""));
     }
 
     #[test]

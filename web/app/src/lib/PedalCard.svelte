@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { ParamInfo, PedalInfo } from '@npl/audio';
+	import { formatParam, type ParamInfo, type PedalInfo } from '@npl/audio';
 
 	interface Props {
 		pedal: PedalInfo;
@@ -125,23 +125,6 @@
 	const isActivationKey = (e: KeyboardEvent) => e.key === ' ' || e.key === 'Enter';
 
 	const value = (p: ParamInfo) => values[p.index] ?? p.default;
-
-	function format(v: number, unit: string): string {
-		switch (unit) {
-			case '':
-				return v.toFixed(2);
-			case 'ms':
-				return `${Math.round(v)} ms`;
-			case 's':
-				return `${v.toFixed(1)} s`;
-			case 'st':
-				return `${v.toFixed(1)} st`;
-			case 'Hz':
-				return v < 10 ? `${v.toFixed(2)} Hz` : `${v.toFixed(1)} Hz`;
-			default:
-				return `${v.toFixed(1)} ${unit}`;
-		}
-	}
 </script>
 
 <article class="pedal" class:bypassed class:wide={grouped || hasChoice}>
@@ -228,9 +211,10 @@
 								max={p.max}
 								step={(p.max - p.min) / 200}
 								value={value(p)}
+								aria-valuetext={formatParam(pedal, p, values)}
 								oninput={(e) => onparam(p.index, Number(e.currentTarget.value))}
 							/>
-							<span class="value">{format(value(p), p.unit)}</span>
+							<span class="value">{formatParam(pedal, p, values)}</span>
 						</label>
 					{/if}
 				{/each}

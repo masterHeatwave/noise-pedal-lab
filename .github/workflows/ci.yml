@@ -28,7 +28,7 @@ jobs:
       - run: cargo test --workspace
 
   web:
-    name: Web (wasm build, type check, app build)
+    name: Web (wasm build, type check, tests, app build)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -45,6 +45,7 @@ jobs:
       # Builds npl.wasm and fails if it exceeds the size budget.
       - run: pnpm build:wasm
       - run: pnpm check
+      - run: pnpm test:web
       - run: pnpm --filter @npl/app build
       - uses: actions/upload-artifact@v4
         with:
