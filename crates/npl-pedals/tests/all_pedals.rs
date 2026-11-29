@@ -2,7 +2,7 @@
 //! Safety tests that run against every pedal in the registry.
 //! A new pedal gets these for free as soon as it's registered.
 
-use npl_pedals::{REGISTRY, create};
+use npl_pedals::{REGISTRY, Unit, ValueDisplay, create, detent_value};
 
 const SR: f32 = 48_000.0;
 const BLOCK: usize = 128;
@@ -37,6 +37,64 @@ fn registry_ids_are_unique_and_params_are_sane() {
             );
         }
         assert!(create(d.id).is_some());
+    }
+}
+
+#[test]
+fn display_hints_point_at_real_params() {
+    for (d, _) in REGISTRY {
+        let find = |id: &str| d.params.iter().find(|p| p.id == id);
+        for p in d.params {
+            let what = format!("{}.{}", d.id, p.id);
+            match p.display {
+                ValueDisplay::Auto => {}
+                ValueDisplay::Dial { from, to } => {
+                    assert!(from < to, "{what}: dial from >= to");
+                    assert!(
+                        !matches!(p.unit, Unit::Choice | Unit::Switch | Unit::Momentary),
+                        "{what}: dial on a non-knob"
+                    );
+                }
+                ValueDisplay::ByChoice { choice, scales } => {
+                    let c = find(choice).unwrap_or_else(|| panic!("{what}: no param {choice}"));
+                    assert_eq!(c.unit, Unit::Choice, "{what}: {choice} is not a choice");
+                    assert_eq!(
+                        scales.len(),
+                        c.options.len(),
+                        "{what}: one scale per option"
+                    );
+                    assert_eq!(
+                        (p.min, p.max),
+                        (0.0, 1.0),
+                        "{what}: scales expect a 0..1 knob"
+                    );
+                    for s in scales {
+                        assert!(
+                            s.at(0.0).is_finite() && s.at(1.0) > s.at(0.0),
+                            "{what}: bad scale"
+                        );
+                    }
+                }
+                ValueDisplay::Detents { values, glide, .. } => {
+                    assert!(values.len() >= 2, "{what}: needs two detents");
+                    assert!(
+                        values.windows(2).all(|w| w[0] < w[1]),
+                        "{what}: detents must rise"
+                    );
+                    assert_eq!(
+                        (p.min, p.max),
+                        (0.0, 1.0),
+                        "{what}: detents expect a 0..1 knob"
+                    );
+                    if let Some(g) = glide {
+                        let s = find(g).unwrap_or_else(|| panic!("{what}: no param {g}"));
+                        assert_eq!(s.unit, Unit::Switch, "{what}: {g} is not a switch");
+                    }
+                    assert_eq!(detent_value(values, 0.0, false), values[0]);
+                    assert_eq!(detent_value(values, 1.0, true), *values.last().unwrap());
+                }
+            }
+        }
     }
 }
 

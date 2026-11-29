@@ -10,6 +10,9 @@
 
 import workletUrl from './worklet.ts?worker&url';
 import { PROCESSOR_NAME, type FromWorklet, type NplExports, type ToWorklet } from './protocol.ts';
+import type { ValueDisplay } from './display.ts';
+
+export { detentValue, formatParam, formatUnit, scaleAt, type Scale, type ValueDisplay } from './display.ts';
 
 export interface ParamInfo {
 	index: number;
@@ -19,7 +22,7 @@ export interface ParamInfo {
 	max: number;
 	default: number;
 	/**
-	 * '', 'dB', 'Hz', '%', 'ms', 's', 'st' (semitones), 'switch' (0 = off, 1 = on),
+	 * '', 'dB', 'Hz', '%', 'ms', 's', 'st' (semitones), 'x' (ratio), 'switch' (0 = off, 1 = on),
 	 * 'choice' (value = index into `options`) or 'momentary' (1 while held, 0 when released).
 	 */
 	unit: string;
@@ -27,6 +30,8 @@ export interface ParamInfo {
 	group: string;
 	/** Option labels for 'choice' parameters; empty otherwise. */
 	options: string[];
+	/** How to print the value (see `formatParam`); null = format by `unit`. */
+	display: ValueDisplay;
 }
 
 export interface PedalInfo {

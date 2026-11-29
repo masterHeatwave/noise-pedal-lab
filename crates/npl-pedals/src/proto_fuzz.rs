@@ -8,7 +8,7 @@
 //! TODO(phase-2): oversampling + ADAA around the clippers, and replace the
 //! grey-box stages with a proper circuit model.
 
-use crate::{ParamDescriptor, Pedal, PedalDescriptor, Unit, clamp_param};
+use crate::{ParamDescriptor, Pedal, PedalDescriptor, Unit, ValueDisplay, clamp_param};
 use npl_dsp::{
     DcBlocker, OnePoleHighpass, OnePoleLowpass, Smoother,
     shaper::{asym_clip, soft_clip},
@@ -33,6 +33,7 @@ pub(crate) static DESCRIPTOR: PedalDescriptor = PedalDescriptor {
             unit: Unit::Normalized,
             group: "",
             options: &[],
+            display: ValueDisplay::Auto,
         },
         ParamDescriptor {
             id: "tone",
@@ -43,6 +44,7 @@ pub(crate) static DESCRIPTOR: PedalDescriptor = PedalDescriptor {
             unit: Unit::Normalized,
             group: "",
             options: &[],
+            display: ValueDisplay::Auto,
         },
         ParamDescriptor {
             id: "level",
@@ -53,6 +55,7 @@ pub(crate) static DESCRIPTOR: PedalDescriptor = PedalDescriptor {
             unit: Unit::Decibels,
             group: "",
             options: &[],
+            display: ValueDisplay::Auto,
         },
     ],
     indicators: &[],

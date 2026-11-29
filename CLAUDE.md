@@ -24,11 +24,12 @@ crates/
 tools/
   render-cli/   WAV in, WAV out through any chain (tests, tuning, offline renders)
 web/
-  audio/        framework-free TypeScript audio layer: worklet.ts, protocol.ts, index.ts (Pedalboard)
+  audio/        framework-free TypeScript audio layer: worklet.ts, protocol.ts, index.ts (Pedalboard),
+                display.ts (value labels); tests in web/audio/test
   app/          SvelteKit UI (static site): +page.svelte, PedalCard.svelte, SamplePlayer.svelte
 docs/
   adr/          architecture decision records
-  pedals/       one user guide per pedal (<pedal-id>.md)
+  pedals/       one user guide per pedal (<pedal-id>.md); docs/README.md is the index
 scripts/        build-wasm.mjs (cargo build + copy + 512 KiB size budget), setup-node.ps1
 ```
 
@@ -43,14 +44,15 @@ pnpm build                         # production build into web/app/build
 pnpm test:rust                     # cargo test --workspace
 pnpm lint:rust                     # cargo fmt --check + clippy -D warnings
 pnpm check                         # svelte-check + tsc for web/audio and web/app
+pnpm test:web                      # node --test for web/audio (value labels; Node >= 22.18 runs .ts)
 cargo run -p render-cli -- --list  # pedals, params (choice options), indicators
 cargo run -p render-cli -- -p echo-archive --set mode=1 --at 1.0:tap=1 --at 1.05:tap=0 in.wav out.wav
 ```
 
 Rust is pinned in `rust-toolchain.toml` (1.97.0, rustfmt, clippy, `wasm32-unknown-unknown`).
 CI (`.github/workflows/ci.yml`) runs fmt, clippy `-D warnings`, tests, the wasm build (size
-budget), `pnpm check` and the app build on every PR; native tests on Windows/macOS on pushes to
-main. `deploy-pages.yml` builds with `BASE_PATH=/<repo-name>` for GitHub Pages.
+budget), `pnpm check`, `pnpm test:web` and the app build on every PR; native tests on
+Windows/macOS on pushes to main. `deploy-pages.yml` builds with `BASE_PATH=/<repo-name>` for GitHub Pages.
 Optional git hooks: `lefthook.yml` (`pnpm dlx lefthook install`).
 
 ## The audio path
@@ -84,9 +86,17 @@ pub trait Pedal: Send {
 }
 ```
 
-- `ParamDescriptor { id, name, min, max, default, unit, group, options }`. `Unit`: Normalized,
-  Decibels, Hertz, Percent, Milliseconds, Seconds, Semitones, Switch, Choice (value = option index),
-  Momentary (1 while held). Helpers: `param()`, `switch()`, `choice()`, `momentary()`, `clamp_param()`.
+- `ParamDescriptor { id, name, min, max, default, unit, group, options, display }`. `Unit`: Normalized,
+  Decibels, Hertz, Percent, Milliseconds, Seconds, Semitones, Multiplier, Switch, Choice (value =
+  option index), Momentary (1 while held). Helpers: `param()`, `switch()`, `choice()`, `momentary()`,
+  `clamp_param()`, and `.shown(ValueDisplay::…)` to set a display hint in a `const`.
+- `ValueDisplay` tells the UI how to label a value without changing it (presets stay compatible):
+  `Auto` (by unit; Normalized reads as a 0–10 dial), `Dial { from, to }` (Velvet Amp 1–10),
+  `ByChoice { choice, scales }` (meaning depends on a choice param, e.g. Echo Archive's Delay in
+  ms per mode), `Detents { values, unit, glide }` (Tidal Memory's Clock, 2–64 kHz; `glide` = switch
+  id that makes it continuous). `Scale::{Power, Exp}::at()` and `detent_value()` are the shared
+  maths: **pedals must use them in their DSP** so the label is what you hear, and
+  `web/audio/src/display.ts` mirrors them (tests on both sides).
 - `PedalDescriptor { id, name, description, params, indicators, presets_by }`.
 - `REGISTRY` order is the wasm registry index: **append new pedals at the end, never reorder**.
   Current order: boost, proto-fuzz, starve-machine, dark-matter-engine, echo-archive, velvet-amp,
@@ -106,7 +116,8 @@ No wasm-bindgen (AudioWorklet scopes lack `TextDecoder`; only numbers cross). Ex
 `npl_process_stereo(n)`, `npl_add_pedal(registry_index)`, `npl_remove_pedal(slot)`,
 `npl_set_param(slot, param, value)`, `npl_set_bypass(slot, 0|1)`, `npl_indicator_count(slot)`,
 `npl_indicator(slot, i)`, `npl_catalog_ptr()`, `npl_catalog_len()`. One engine per instance in a
-`thread_local`. Catalog JSON: `[{index,id,name,description,params:[{index,id,name,min,max,default,unit,group,options}],indicators,presetsBy}]`.
+`thread_local`. Catalog JSON: `[{index,id,name,description,params:[{index,id,name,min,max,default,unit,group,options,display}],indicators,presetsBy}]`;
+`display` is null or `{kind:"dial"|"byChoice"|"detents",…}` (shape documented on `catalog_json`).
 
 ### DSP blocks (`crates/npl-dsp`)
 
@@ -122,8 +133,8 @@ with shimmer), `StarvedSupply`, `shaper::{soft_clip, hard_clip, asym_clip}`, `ut
   inside the `sveltekit({...})` plugin call in `web/app/vite.config.ts`. `#lib/*` imports need the
   file extension (`'#lib/demo.ts'`).
 - Dev server sends COOP/COEP headers; `host: 0.0.0.0` and `allowedHosts: ['.app.github.dev']` in Codespaces.
-- `PedalCard.svelte` builds controls from descriptors: groups → fieldsets, `switch` → LED toggle,
-  `choice` → LED radio banks (labels "Bank · Option" are grouped), `momentary` → hold button
+- `PedalCard.svelte` builds controls from descriptors (value labels via `formatParam` from
+  `@npl/audio`): groups → fieldsets, `switch` → LED toggle, `choice` → LED radio banks (labels "Bank · Option" are grouped), `momentary` → hold button
   (pointer + keyboard), indicators → LEDs, `presetsBy` → Preset button (press = load, hold 3 s =
   save, `localStorage` key `npl:preset:<pedalId>:<optionIndex>`).
 - `SamplePlayer.svelte` autoloads the demo track (`web/app/src/lib/demo.ts`) and shows its credit.
@@ -138,9 +149,10 @@ with shimmer), `StarvedSupply`, `shaper::{soft_clip, hard_clip, asym_clip}`, `ut
    the shared abuse tests in `crates/npl-pedals/tests/all_pedals.rs` (random/NaN params, hot input,
    silence after reset, odd block sizes, stereo + footswitch abuse, choice/indicator sanity).
 4. **Adding a pedal**: new file in `npl-pedals/src`, `mod` + `pub use` + append to `REGISTRY`,
-   tests, `docs/pedals/<id>.md`. The UI and catalog pick it up automatically.
+   tests, `docs/pedals/<id>.md` (+ a line in README.md and docs/README.md), display hints where a
+   knob has a real-world meaning. The UI and catalog pick it up automatically.
 5. Every source file starts with `// SPDX-License-Identifier: GPL-3.0-or-later`.
-6. Before a PR: `cargo fmt --all`, `pnpm lint:rust`, `pnpm test:rust`, `pnpm check`, `pnpm build`.
+6. Before a PR: `cargo fmt --all`, `pnpm lint:rust`, `pnpm test:rust`, `pnpm check`, `pnpm test:web`, `pnpm build`.
 
 ## Git conventions
 

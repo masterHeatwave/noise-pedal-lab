@@ -46,6 +46,8 @@ pub enum Unit {
     Choice,
     /// A momentary push button / footswitch: 1.0 while held, 0.0 when released.
     Momentary,
+    /// A speed or size ratio, printed as e.g. "1.5x".
+    Multiplier,
 }
 
 impl Unit {
@@ -61,7 +63,89 @@ impl Unit {
             Unit::Switch => "switch",
             Unit::Choice => "choice",
             Unit::Momentary => "momentary",
+            Unit::Multiplier => "x",
         }
+    }
+}
+
+/// How a knob position maps to the value printed next to it.
+///
+/// Used by [`ValueDisplay::ByChoice`]; pedals also call [`Scale::at`] in their
+/// DSP so that what the UI shows is exactly what the pedal does.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Scale {
+    /// `lo + (hi - lo) * knob^curve` for a 0..1 knob, shown in `unit`.
+    Power {
+        lo: f32,
+        hi: f32,
+        curve: f32,
+        unit: Unit,
+    },
+    /// `lo * (hi / lo)^knob` (equal ratios per turn) for a 0..1 knob, shown in `unit`.
+    Exp { lo: f32, hi: f32, unit: Unit },
+}
+
+impl Scale {
+    /// The shown value for a 0..1 knob position (clamped).
+    pub fn at(&self, knob: f32) -> f32 {
+        let k = if knob.is_nan() {
+            0.0
+        } else {
+            knob.clamp(0.0, 1.0)
+        };
+        match *self {
+            Scale::Power { lo, hi, curve, .. } => lo + (hi - lo) * k.powf(curve),
+            Scale::Exp { lo, hi, .. } => lo * (hi / lo).powf(k),
+        }
+    }
+
+    pub fn unit(&self) -> Unit {
+        match *self {
+            Scale::Power { unit, .. } | Scale::Exp { unit, .. } => unit,
+        }
+    }
+}
+
+/// Formatting hint for the UI: how to turn a parameter value into the label
+/// the real pedal would print. The stored value never changes, so presets and
+/// render-cli `--set` values stay compatible.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ValueDisplay {
+    /// Format by [`ParamDescriptor::unit`]. A [`Unit::Normalized`] knob reads
+    /// as a 0–10 dial (value × 10, so a 0..1.15 knob goes to 11.5).
+    Auto,
+    /// A numbered dial: `min..max` is printed as `from..to` (e.g. 1–10).
+    Dial { from: f32, to: f32 },
+    /// The meaning depends on the [`Unit::Choice`] parameter with id `choice`:
+    /// `scales[option]` maps this 0..1 knob to a value (e.g. a delay time per mode).
+    ByChoice {
+        choice: &'static str,
+        scales: &'static [Scale],
+    },
+    /// A knob with detents: position `round(knob * (n - 1))` selects `values[i]`
+    /// (in `unit`). If the switch with id `glide` is on, the knob instead sweeps
+    /// continuously from the first to the last value (equal ratios per turn).
+    Detents {
+        values: &'static [f32],
+        unit: Unit,
+        glide: Option<&'static str>,
+    },
+}
+
+/// The value a [`ValueDisplay::Detents`] knob selects (shared by DSP and tests).
+pub fn detent_value(values: &[f32], knob: f32, glide: bool) -> f32 {
+    let (Some(&first), Some(&last)) = (values.first(), values.last()) else {
+        return 0.0;
+    };
+    let k = if knob.is_nan() {
+        0.0
+    } else {
+        knob.clamp(0.0, 1.0)
+    };
+    if glide {
+        first * (last / first).powf(k)
+    } else {
+        values[(k * (values.len() - 1) as f32).round() as usize]
     }
 }
 
@@ -80,6 +164,8 @@ pub struct ParamDescriptor {
     pub group: &'static str,
     /// Option labels for [`Unit::Choice`] parameters; empty otherwise.
     pub options: &'static [&'static str],
+    /// How the UI prints the value (see [`ValueDisplay`]).
+    pub display: ValueDisplay,
 }
 
 /// Static description of a pedal model.
@@ -198,6 +284,7 @@ pub const fn param(
         unit,
         group: "",
         options: &[],
+        display: ValueDisplay::Auto,
     }
 }
 
@@ -217,6 +304,7 @@ pub const fn switch(
         unit: Unit::Switch,
         group,
         options: &[],
+        display: ValueDisplay::Auto,
     }
 }
 
@@ -236,6 +324,7 @@ pub const fn choice(
         unit: Unit::Choice,
         group: "",
         options,
+        display: ValueDisplay::Auto,
     }
 }
 
@@ -250,6 +339,14 @@ pub const fn momentary(id: &'static str, name: &'static str) -> ParamDescriptor 
         unit: Unit::Momentary,
         group: "",
         options: &[],
+        display: ValueDisplay::Auto,
+    }
+}
+
+impl ParamDescriptor {
+    /// Same parameter with a different [`ValueDisplay`] (for `const` items).
+    pub const fn shown(self, display: ValueDisplay) -> Self {
+        ParamDescriptor { display, ..self }
     }
 }
 
@@ -260,5 +357,42 @@ pub(crate) fn clamp_param(p: &ParamDescriptor, value: f32) -> f32 {
         p.default
     } else {
         value.clamp(p.min, p.max)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scales_map_the_knob() {
+        let p = Scale::Power {
+            lo: 10.0,
+            hi: 110.0,
+            curve: 2.0,
+            unit: Unit::Milliseconds,
+        };
+        assert_eq!(p.at(0.0), 10.0);
+        assert_eq!(p.at(0.5), 35.0);
+        assert_eq!(p.at(2.0), 110.0);
+        assert_eq!(p.at(f32::NAN), 10.0);
+        let e = Scale::Exp {
+            lo: 1.0,
+            hi: 16.0,
+            unit: Unit::Multiplier,
+        };
+        assert!((e.at(0.5) - 4.0).abs() < 1e-5);
+        assert_eq!(e.unit(), Unit::Multiplier);
+    }
+
+    #[test]
+    fn detents_snap_or_glide() {
+        let v = [1.0, 2.0, 4.0];
+        assert_eq!(detent_value(&v, 0.2, false), 1.0);
+        assert_eq!(detent_value(&v, 0.3, false), 2.0);
+        assert_eq!(detent_value(&v, 1.0, false), 4.0);
+        assert!((detent_value(&v, 0.25, true) - 2f32.powf(0.5)).abs() < 1e-5);
+        assert_eq!(detent_value(&v, -1.0, true), 1.0);
+        assert_eq!(detent_value(&[], 0.5, true), 0.0);
     }
 }

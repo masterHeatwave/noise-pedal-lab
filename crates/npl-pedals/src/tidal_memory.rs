@@ -30,7 +30,8 @@
 #![allow(clippy::needless_range_loop)]
 
 use crate::{
-    ParamDescriptor, Pedal, PedalDescriptor, Unit, choice, clamp_param, momentary, switch,
+    ParamDescriptor, Pedal, PedalDescriptor, Unit, ValueDisplay, choice, clamp_param, detent_value,
+    momentary, switch,
 };
 use npl_dsp::{Smoother, Svf, util::sanitize};
 
@@ -77,6 +78,7 @@ const fn knob(
         unit: Unit::Normalized,
         group,
         options: &[],
+        display: ValueDisplay::Auto,
     }
 }
 
@@ -98,7 +100,11 @@ pub(crate) static DESCRIPTOR: PedalDescriptor = PedalDescriptor {
         in_group(choice("loop_mode", "Mode", LOOP_MODES, 1), "Micro-looper"),
         in_group(momentary("loop_fs", "Loop · hold: overdub"), "Micro-looper"),
         knob("mix", "Mix", 0.5, "Shared"),
-        knob("clock", "Clock", 0.8, "Shared"),
+        knob("clock", "Clock", 0.8, "Shared").shown(ValueDisplay::Detents {
+            values: &CLOCK_STEPS,
+            unit: Unit::Hertz,
+            glide: Some("smooth"),
+        }),
         in_group(choice("routing", "Routing", ROUTINGS, 0), "Shared"),
         switch("spread", "Spread (stereo)", false, "Options"),
         switch("smooth", "Smooth clock", false, "Options"),
@@ -418,11 +424,8 @@ impl TidalMemory {
     // ------------------------------------------------------------ controls
 
     fn clock_target(&self) -> f32 {
-        if self.smooth {
-            CLOCK_STEPS[0] * (CLOCK_STEPS[10] / CLOCK_STEPS[0]).powf(self.clock_knob)
-        } else {
-            CLOCK_STEPS[(self.clock_knob * 10.0).round() as usize]
-        }
+        // Same function the UI label uses (ValueDisplay::Detents on "clock").
+        detent_value(&CLOCK_STEPS, self.clock_knob, self.smooth)
     }
 
     fn update_clock_target(&mut self) {
@@ -1297,6 +1300,23 @@ mod tests {
         p.set_param(CLOCK, 0.5);
         silence(&mut p, 64);
         assert_eq!(p.clock_hz, 12_000.0);
+    }
+
+    #[test]
+    fn clock_label_matches_the_clock() {
+        // The UI prints detent_value(values, knob, smooth): it must be the real clock.
+        let ValueDisplay::Detents { values, glide, .. } = DESCRIPTOR.params[CLOCK].display else {
+            panic!("clock should have a Detents display");
+        };
+        assert_eq!(glide, Some(DESCRIPTOR.params[SMOOTH].id));
+        for smooth in [0.0, 1.0] {
+            let mut p = pedal(&[(SMOOTH, smooth)]);
+            for k in [0.0, 0.07, 0.33, 0.5, 0.8, 0.96, 1.0] {
+                p.set_param(CLOCK, k);
+                assert_eq!(p.clock_target(), detent_value(values, k, smooth > 0.5));
+            }
+        }
+        assert_eq!(detent_value(values, 0.8, false), 32_000.0);
     }
 
     #[test]

@@ -14,6 +14,7 @@
 		"preview": "pnpm --filter @npl/app preview",
 		"check": "pnpm -r check",
 		"test:rust": "cargo test --workspace",
+		"test:web": "pnpm --filter @npl/audio test",
 		"lint:rust": "cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings"
 	}
 }
